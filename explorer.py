@@ -1024,8 +1024,20 @@ class Explorer:
             self.log.close()
             self.map.send("session_end", self.clock(), reason=reason)
 
+    def victim_found(self) -> bool:
+        """Whether the exploration ends here because a victim has been found (docs/mission.md): the team is led to it
+        at once instead of after mapping the rest of the room."""
+        if not self.victims:
+            return False
+        victim_id, points = self.victims[0]
+        x, y = np.mean(points, axis=0)
+        self.log.note("explore", f"victim {victim_id} found at ({x:.0f}, {y:.0f}): exploration ends, going home",
+                      victim=victim_id, marker=(x, y))
+        return True
+
     def fly(self) -> tuple[str, str]:
-        """Take off, explore until nothing reachable is left or the battery runs low, and fly back to take-off."""
+        """Take off, explore until a victim is found, the map is complete or the battery runs low, and fly back to
+        take-off."""
         self.map.send("state", self.clock(), mode="exploring", person_distance_cm=-1.0)
         for command in ("command", "streamon", "takeoff"):
             reply = self.drone.send(command)
@@ -1040,6 +1052,9 @@ class Explorer:
         floor_seen = 0
         stops_without_new_floor = 0
         while self.stops < MAX_STOPS:
+            # A confirmation photo may have found it on the way here.
+            if self.victim_found():
+                break
             if self.state["battery_pct"] < LOW_BATTERY_PCT:
                 reason = "low_battery"
                 self.log.note("explore", f"battery {self.state['battery_pct']:.0f} % < {LOW_BATTERY_PCT} %: going home",
@@ -1053,6 +1068,8 @@ class Explorer:
             centre, tiles = self.sweep()
             if tiles == 0:
                 centre, _ = self.recover(centre)
+            if self.victim_found():
+                break
             # The three photos just covered these cells within reach and still could not see them.
             unseen = self.grid.unseen_in_view(self.position, centre, self.blind_zone_cm + STEP_LIMIT_CM, self.sweep_half_fov())
             self.grid.give_up(unseen)
@@ -1074,6 +1091,8 @@ class Explorer:
                 self.log.note("dead_end", "no valid heading ahead: turning round to sweep behind")
                 self.turn(centre + 180 - self.yaw_deg)
                 centre, _ = self.sweep()
+                if self.victim_found():
+                    break
                 options = self.candidates(centre)
             write_image(self.output_dir / f"1_grid_stop{self.stops:02d}.png",
                         self.draw(f"stop {self.stops}", (centre + options[0][0], options[0][1]) if options else None))

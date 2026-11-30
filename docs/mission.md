@@ -14,7 +14,10 @@ follow it; the reasons that end a session are those of `docs/protocol.md`.
 
 - At each stop the drone sweeps ahead, right and left, and moves on towards floor it has not seen yet
   (`explorer.py`).
-- **The map is complete** when, for **3 stops in a row**, the photos add less than one 60 cm tile of new floor
+- **A victim ends the exploration at once**: as soon as a photo finds one (YOLO, `victim_detection.py`), the drone
+  stops exploring and flies home to lead the team to it, without mapping the rest of the room. Its route there only
+  crosses floor seen up to then.
+- Without a victim, **the map is complete** when, for **3 stops in a row**, the photos add less than one 60 cm tile of new floor
   (36 cells of 10 cm). On 2026-11-30 the whole U was mapped by stop 5, and stops 6-8 in the dead end of the right arm
   added nothing: the photos there show no whole tile, so they cannot measure the floor.
 - It also ends when no reachable spot faces unseen floor, after 100 stops, or with the battery under 20 %.
