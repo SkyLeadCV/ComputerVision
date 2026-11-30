@@ -32,7 +32,7 @@ from find_free_space import (
     STOP_OBSTACLE, STOP_RANGE, SWEEP_STEP_DEG, allowed_distances, drone_safe_area, free_polygon_from_drone,
 )
 from free_space_fast import FreeSpace, analyze_frame
-from guide import CLIMB_CM, Guide
+from guide import CLIMB_CM, Guide, land
 from image_io import write_image
 from victim_detection import Victim, VictimDetector
 
@@ -63,6 +63,11 @@ MIN_NEW_CELLS = 36
 NEW_AREA_RAY_STEP_DEG = 2.5
 # A safety cap: the measured classroom takes about 15 stops, so reaching this means the planner is looping.
 MAX_STOPS = 100
+# The map is complete after this many stops in a row that add less than MIN_NEW_CELLS of seen floor (docs/mission.md).
+# On 30-11 the whole U was mapped by stop 5, and stops 6-8 in the right arm's dead end added no floor at all while the
+# planner kept chasing floor its photos could not measure. Three, decided with the team, leave room for a stop whose
+# photos all happen to miss a tile.
+STOPS_WITHOUT_NEW_FLOOR = 3
 MAX_CONFIRMATIONS = 3
 # A move or frontier target ending within one 60 cm tile of an earlier stop is skipped: that spot was already
 # swept, and returning to it only makes the drone shuttle between two stops.
@@ -1002,6 +1007,11 @@ class Explorer:
             reason, outcome = self.fly()
             if reason == "back_at_start" and self.victims and self.guide is not None:
                 reason, outcome = self.guide.run(self)
+            elif reason in ("back_at_start", "low_battery"):
+                # Back at the pad with no one to guide (docs/mission.md): land where it took off.
+                self.log.note("land", f"{reason}, no guiding: landing at take-off, {outcome}", reason=reason,
+                              position=self.position)
+                land(self)
             return f"{reason}, {outcome}"
         except KeyboardInterrupt:
             reason = "user_stop"
@@ -1027,6 +1037,8 @@ class Explorer:
         self.log.note("takeoff", f"in the air: {self.state}", state=self.state)
 
         reason = "back_at_start"
+        floor_seen = 0
+        stops_without_new_floor = 0
         while self.stops < MAX_STOPS:
             if self.state["battery_pct"] < LOW_BATTERY_PCT:
                 reason = "low_battery"
@@ -1046,6 +1058,16 @@ class Explorer:
             self.grid.give_up(unseen)
             self.log.note("give_up", f"{len(unseen)} cells in reach that the sweep could not see are given up",
                           cells=len(unseen))
+            # Since the last stop's sweep: this sweep and the photos and moves in between.
+            seen = int(np.sum(self.grid.cells == FREE))
+            new_floor, floor_seen = seen - floor_seen, seen
+            stops_without_new_floor = 0 if new_floor >= MIN_NEW_CELLS else stops_without_new_floor + 1
+            self.log.note("progress", f"{new_floor} cells of new floor ({seen} seen); {stops_without_new_floor} of "
+                          f"{STOPS_WITHOUT_NEW_FLOOR} stops in a row without new floor", new_cells=new_floor,
+                          seen_cells=seen, stops_without_new_floor=stops_without_new_floor)
+            if stops_without_new_floor >= STOPS_WITHOUT_NEW_FLOOR:
+                self.log.note("explore", f"map complete: {STOPS_WITHOUT_NEW_FLOOR} stops in a row added no new floor")
+                break
             options = self.candidates(centre)
             if not options:
                 # A dead end: look behind before deciding there is nothing left here.
