@@ -8,6 +8,7 @@ requires; if it does not, TelloDrone has to convert the sign.
 import argparse
 import json
 import socket
+import threading
 import time
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -29,6 +30,12 @@ REPLY_TIMEOUT_S = 20
 # Landing at the end of a flight waits this long and no more: a landing from the flight height takes about 3 s, and a
 # drone that has not landed by then is cut off with emergency instead of leaving the operator 20 s without control.
 LAND_TIMEOUT_S = 5
+# The Tello lands by itself after 15 s without a command, and the brain can think for longer between two commands:
+# on 30-11 the first photo took 15.2 s and the drone was on the ground when the next turn went out. A command every
+# 5 s leaves room for a slow reply before the 15 s run out.
+KEEPALIVE_S = 5
+# Answered "ok" in any state and SDK version without moving the drone; djitellopy's "keepalive" needs SDK 3.0.
+KEEPALIVE_COMMAND = "command"
 SIMULATOR_PORT = 5006
 FRAME_SHAPE = (720, 960)
 # The H.264 stream lags behind the camera, so a frame grabbed right after "ok" can still show the move.
@@ -163,6 +170,10 @@ class TelloDrone(DroneInterface):
         self.tello.streamon()
         self.video = self.tello.get_frame_read()
         self.last_reply_time = time.monotonic()
+        self.last_sent_time = time.monotonic()
+        # djitellopy hands each command the first reply waiting, so two commands out at once would swap their replies.
+        self.lock = threading.Lock()
+        self.closing = threading.Event()
 
         # Until the first frame is decoded djitellopy serves a small black placeholder.
         deadline = time.monotonic() + REPLY_TIMEOUT_S
@@ -170,14 +181,37 @@ class TelloDrone(DroneInterface):
             if time.monotonic() > deadline:
                 raise TimeoutError("No video from the Tello")
             time.sleep(VIDEO_POLL_S)
+        threading.Thread(target=self._keep_alive, daemon=True).start()
 
     def _send(self, command: str, timeout_s: int) -> str:
-        reply = self.tello.send_command_with_return(command, timeout=timeout_s)
+        with self.lock:
+            reply = self._exchange(command, timeout_s)
         self.last_reply_time = time.monotonic()
         # djitellopy reports a timeout as a reply text instead of raising.
         if reply.startswith("Aborting command"):
             raise TimeoutError(reply)
         return reply
+
+    def _exchange(self, command: str, timeout_s: int) -> str:
+        self.last_sent_time = time.monotonic()
+        return self.tello.send_command_with_return(command, timeout=timeout_s)
+
+    def _keep_alive(self) -> None:
+        """While flying, send KEEPALIVE_COMMAND whenever no command has gone out for KEEPALIVE_S."""
+        while True:
+            with self.lock:
+                idle_s = time.monotonic() - self.last_sent_time
+                if self.flying and idle_s >= KEEPALIVE_S:
+                    try:
+                        # The full reply timeout, not a short one: a reply arriving after giving up on it would be
+                        # handed to the next flight command as its own.
+                        self._exchange(KEEPALIVE_COMMAND, REPLY_TIMEOUT_S)
+                    except OSError:
+                        pass  # The next flight command finds the broken link and reports it.
+                    idle_s = 0.0
+            # On the ground there is nothing to keep alive, so check again a full period later.
+            if self.closing.wait(KEEPALIVE_S - idle_s if self.flying else KEEPALIVE_S):
+                return
 
     def take_photo(self) -> np.ndarray:
         time.sleep(max(0.0, STREAM_SETTLE_S - (time.monotonic() - self.last_reply_time)))
@@ -193,6 +227,7 @@ class TelloDrone(DroneInterface):
         self.tello.emergency()
 
     def _disconnect(self) -> None:
+        self.closing.set()
         self.tello.end()
 
 

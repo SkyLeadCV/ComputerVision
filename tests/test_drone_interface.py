@@ -93,8 +93,12 @@ class FakeTello:
 
     def __init__(self):
         self.replies = {}
+        self.delays_s = {}
         self.sent = []
+        self.sent_times = []
         self.timeouts = []
+        self.busy = False
+        self.overlaps = 0
 
     def connect(self):
         pass
@@ -111,12 +115,21 @@ class FakeTello:
         # djitellopy type-checks its arguments and rejects a float timeout, which the first flight hit.
         if not isinstance(timeout, int):
             raise TypeError(f"timeout must be an int, got {type(timeout).__name__}")
-        self.sent.append(command)
-        self.timeouts.append(timeout)
-        reply = self.replies.get(command, "ok")
-        if isinstance(reply, BaseException):
-            raise reply
-        return reply
+        # A second command while one waits for its reply would get the other's reply from djitellopy.
+        if self.busy:
+            self.overlaps += 1
+        self.busy = True
+        try:
+            self.sent.append(command)
+            self.sent_times.append(time.monotonic())
+            self.timeouts.append(timeout)
+            time.sleep(self.delays_s.get(command, 0.0))
+            reply = self.replies.get(command, "ok")
+            if isinstance(reply, BaseException):
+                raise reply
+            return reply
+        finally:
+            self.busy = False
 
     def emergency(self):
         # djitellopy sends it and returns at once, without a reply.
@@ -140,7 +153,9 @@ def fake_tello(tmp_path, monkeypatch, camera_matrix):
 
 @pytest.fixture
 def tello(fake_tello):
-    return TelloDrone()
+    drone = TelloDrone()
+    yield drone
+    drone.closing.set()
 
 
 def test_tello_photo_is_bgr(tello):
@@ -184,6 +199,45 @@ def test_a_landing_that_fails_stops_the_motors(tello, landing):
     tello.close()
     assert tello.tello.sent == ["takeoff", "land", "emergency"]
     assert not tello.flying
+
+
+@pytest.fixture
+def quick_tello(fake_tello, monkeypatch):
+    """A Tello whose keepalive period is short enough to watch several of them in a test."""
+    monkeypatch.setattr(drone_interface, "KEEPALIVE_S", 0.2)
+    drone = TelloDrone()
+    yield drone
+    drone.closing.set()
+
+
+def test_tello_keeps_the_link_alive_while_the_brain_thinks(quick_tello):
+    quick_tello.send("takeoff")
+    time.sleep(1.0)
+    fake = quick_tello.tello
+    assert fake.sent[0] == "takeoff"
+    assert fake.sent[1:].count(drone_interface.KEEPALIVE_COMMAND) >= 3
+    # The real drone lands after 15 s without a command; here no gap may grow much past the 0.2 s period.
+    gaps = np.diff(fake.sent_times + [time.monotonic()])
+    assert gaps.max() < 0.35
+
+
+def test_tello_sends_no_keepalive_on_the_ground(quick_tello):
+    time.sleep(0.6)
+    quick_tello.send("takeoff")
+    quick_tello.send("land")
+    time.sleep(0.6)
+    assert quick_tello.tello.sent == ["takeoff", "land"]
+
+
+def test_keepalive_never_goes_out_during_a_command(quick_tello):
+    quick_tello.tello.delays_s["forward 200"] = 1.0
+    quick_tello.send("takeoff")
+    quick_tello.send("forward 200")
+    time.sleep(0.5)
+    fake = quick_tello.tello
+    assert fake.overlaps == 0
+    assert fake.sent[:2] == ["takeoff", "forward 200"]
+    assert drone_interface.KEEPALIVE_COMMAND in fake.sent[2:]
 
 
 def test_unity_landing_that_never_answers_ends_the_flight_quickly(simulator, monkeypatch):
