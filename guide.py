@@ -65,7 +65,7 @@ class Guide:
                               position=explorer.position)
             land(explorer)
             return "rescuer_lost", f"no rescuer within {MAX_RESCUER_CM:.0f} cm at take-off"
-        for target in explorer.legs(path):
+        for target in explorer.legs(path, keep_clear=True):
             offset = target - explorer.position
             remaining = float(np.linalg.norm(offset))
             explorer.log.note("guide_leg", f"leg to ({target[0]:.0f}, {target[1]:.0f}), {remaining:.0f} cm backwards"

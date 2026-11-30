@@ -73,6 +73,15 @@ MAX_CONFIRMATIONS = 3
 # swept, and returning to it only makes the drone shuttle between two stops.
 REVISIT_CM = 60.0
 FRONTIER_HEADINGS_DEG = range(0, 360, 45)
+# The routes back, home and to the victim, keep to the trail, which the drone has flown without touching anything.
+# The shortest route hugs the edge of the safe area, only 24 cm from what the photos saw, and on 30-11 two flights
+# home ended against the table block they cut past. A cell off the trail costs this much more, so the route only
+# leaves the trail for a shortcut at least this many times shorter.
+OFF_TRAIL_COST = 3.0
+# Off the trail, closer than this to a seen obstacle is avoided unless there is no other way: the photos see where
+# things meet the floor, and a table top reaches out past its legs at about the flight height.
+KEEP_CLEAR_CM = 50.0
+NEAR_OBSTACLE_COST = 10.0
 # The Tello needs some margin to land and to fly back; below this it returns to take-off at once.
 LOW_BATTERY_PCT = 20
 
@@ -216,6 +225,19 @@ class Grid:
         cv2.circle(near.view(np.uint8), (int(columns[0]), int(rows[0])), radius, 1, -1)
         return safe | self.trail | (near & (self.cells == FREE))
 
+    def clearance_cm(self) -> np.ndarray:
+        """Distance from each cell to the nearest seen obstacle."""
+        return cv2.distanceTransform((self.cells != OBSTACLE).astype(np.uint8), cv2.DIST_L2, 5) * CELL_CM
+
+    def route_costs(self) -> np.ndarray:
+        """What each cell costs a route back: the trail least, then floor well clear of obstacles."""
+        clear = self.clearance_cm() >= KEEP_CLEAR_CM
+        return np.where(self.trail, 1.0, np.where(clear, OFF_TRAIL_COST, NEAR_OBSTACLE_COST))
+
+    def comfortable(self, passable: np.ndarray) -> np.ndarray:
+        """Where a route back may run straight: the trail, or passable floor well clear of obstacles."""
+        return passable & (self.trail | (self.clearance_cm() >= KEEP_CLEAR_CM))
+
     def clear_distance(self, safe: np.ndarray, position: np.ndarray, heading_deg: float) -> float:
         """How far the drone can fly straight along a heading, up to one step.
 
@@ -271,8 +293,10 @@ def segment_is_passable(grid: Grid, passable: np.ndarray, start: np.ndarray, end
     return bool(np.all(inside & passable[rows, columns]))
 
 
-def astar(passable: np.ndarray, start: tuple[int, int], goal: tuple[int, int]) -> list[tuple[int, int]] | None:
-    """Shortest 8-connected path over passable cells."""
+def astar(passable: np.ndarray, start: tuple[int, int], goal: tuple[int, int],
+          cell_costs: np.ndarray | None = None) -> list[tuple[int, int]] | None:
+    """Cheapest 8-connected path over passable cells: each step costs its length times the cost of the cell it enters,
+    1 everywhere without cell_costs, which gives the shortest path. They must be at least 1 for the heuristic to hold."""
     def heuristic(cell: tuple[int, int]) -> float:
         return math.hypot(cell[0] - goal[0], cell[1] - goal[1])
 
@@ -294,7 +318,7 @@ def astar(passable: np.ndarray, start: tuple[int, int], goal: tuple[int, int]) -
                     continue
                 if not passable[neighbour]:
                     continue
-                new_cost = cost + math.hypot(d_row, d_column)
+                new_cost = cost + math.hypot(d_row, d_column) * (1.0 if cell_costs is None else cell_costs[neighbour])
                 if new_cost < costs.get(neighbour, math.inf):
                     costs[neighbour], parents[neighbour] = new_cost, cell
                     heapq.heappush(queue, (new_cost + heuristic(neighbour), new_cost, neighbour))
@@ -867,10 +891,14 @@ class Explorer:
                           f"{step} < {MIN_FORWARD_CM} cm, next option", **data)
         return False
 
-    def legs(self, path: list[tuple[int, int]]):
+    def legs(self, path: list[tuple[int, int]], keep_clear: bool = False):
         """Yield where each straight leg of an A* path ends, each at most one step from where the drone is when
-        it starts it. The path only crosses floor already seen safe or flown, so the legs need no new photo."""
+        it starts it. The path only crosses floor already seen safe or flown, so the legs need no new photo.
+        With keep_clear, as on the routes back, a leg only runs straight over the trail or floor well clear of
+        obstacles, so it does not cut back the corners the route kept away from."""
         passable = self.grid.passable(self.grid.safe_area(), self.position)
+        if keep_clear:
+            passable = self.grid.comfortable(passable)
         points = [self.grid.centre(*cell) for cell in path]
         index = 0
         while index < len(points) - 1:
@@ -881,8 +909,8 @@ class Explorer:
             index = target
             yield points[target]
 
-    def fly_path(self, path: list[tuple[int, int]]) -> None:
-        for target in self.legs(path):
+    def fly_path(self, path: list[tuple[int, int]], keep_clear: bool = False) -> None:
+        for target in self.legs(path, keep_clear):
             offset = target - self.position
             distance = float(np.linalg.norm(offset))
             self.log.note("leg", f"leg to ({target[0]:.0f}, {target[1]:.0f}), {distance:.0f} cm"
@@ -929,8 +957,8 @@ class Explorer:
         return False
 
     def path_to(self, point: np.ndarray) -> list[tuple[int, int]] | None:
-        """A* path over safe floor and the trail to the reachable cell nearest a point, or None if the drone's
-        own cell is not passable."""
+        """A route back over safe floor and the trail to the reachable cell nearest a point, keeping to the trail
+        and clear of obstacles (route_costs), or None if the drone's own cell is not passable."""
         passable = self.grid.passable(self.grid.safe_area(), self.position)
         start = tuple(int(v[0]) for v in self.grid.index(self.position)[:2])
         if not passable[start]:
@@ -940,7 +968,7 @@ class Explorer:
         reachable = np.argwhere(labels == labels[start])
         row, column, _ = self.grid.index(point)
         goal = reachable[np.argmin(np.hypot(reachable[:, 0] - row[0], reachable[:, 1] - column[0]))]
-        return astar(passable, start, (int(goal[0]), int(goal[1])))
+        return astar(passable, start, (int(goal[0]), int(goal[1])), self.grid.route_costs())
 
     def return_home(self) -> float | None:
         """Fly back to take-off over safe floor and the trail, which always leads back to the pad.
@@ -954,7 +982,7 @@ class Explorer:
             return None
         self.log.note("home", f"path home from ({self.position[0]:.0f}, {self.position[1]:.0f}): {len(path)} cells",
                       position=self.position, path=path)
-        self.fly_path(path)
+        self.fly_path(path, keep_clear=True)
         self.log.note("home", f"{np.linalg.norm(self.position):.0f} cm from take-off", position=self.position)
         return float(np.linalg.norm(self.position))
 
