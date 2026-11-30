@@ -124,3 +124,42 @@ def test_the_recorder_keeps_photos_commands_and_the_error_that_stopped_the_fligh
     assert "takeoff" in lines[0] and "'battery_pct': 87.0" in lines[0]
     assert "photo_001.png" in lines[1]
     assert "TimeoutError: no reply" in lines[2]
+
+
+def l_shaped_flight():
+    """Free floor around take-off, flown up 200 cm and then right 100 cm, with a seen obstacle inside the corner: 36 cm
+    off the diagonal back home and 11 cm off the leg that would cut the corner, as the table block was on 30-11."""
+    grid = explorer.Grid()
+    rows, columns, _ = grid.index(np.array([[-100.0, -100.0], [300.0, 300.0]]))
+    grid.cells[rows[0]:rows[1] + 1, columns[0]:columns[1] + 1] = explorer.FREE
+    grid.add_trail(np.zeros(2), np.array([0.0, 200.0]))
+    grid.add_trail(np.array([0.0, 200.0]), np.array([100.0, 200.0]))
+    row, column, _ = grid.index(np.array([[35.0, 150.0]]))
+    grid.cells[row[0], column[0]] = explorer.OBSTACLE
+    exploration = explorer.Explorer(None, None, lambda: 0.0, {}, None, None)
+    exploration.grid, exploration.position = grid, np.array([100.0, 200.0])
+    return exploration
+
+
+def test_the_way_back_keeps_to_the_trail():
+    exploration = l_shaped_flight()
+    path = exploration.path_to(np.zeros(2))
+    assert all(exploration.grid.trail[cell] for cell in path)
+    # Without costs A* takes the diagonal, past the obstacle.
+    passable = exploration.grid.passable(exploration.grid.safe_area(), exploration.position)
+    start, goal = path[0], path[-1]
+    assert not all(exploration.grid.trail[cell] for cell in explorer.astar(passable, start, goal))
+
+
+def test_the_legs_back_do_not_cut_the_corner():
+    exploration = l_shaped_flight()
+    path = exploration.path_to(np.zeros(2))
+    clearance = exploration.grid.clearance_cm()
+    start = exploration.position
+    for target in exploration.legs(path, keep_clear=True):
+        for point in start + np.linspace(0.0, 1.0, 50)[:, None] * (target - start):
+            rows, columns, _ = exploration.grid.index(point)
+            cell = (rows[0], columns[0])
+            assert exploration.grid.trail[cell] or clearance[cell] >= explorer.KEEP_CLEAR_CM
+        exploration.position = start = target
+    assert np.linalg.norm(exploration.position) < explorer.MIN_FORWARD_CM

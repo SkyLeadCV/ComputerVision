@@ -52,7 +52,7 @@ class Guide:
                           sightings=points, path=path, full_path_cells=full)
 
         explorer.command(f"up {CLIMB_CM}")
-        for target in explorer.legs(path):
+        for target in explorer.legs(path, keep_clear=True):
             offset = target - explorer.position
             remaining = float(np.linalg.norm(offset))
             explorer.log.note("guide_leg", f"leg to ({target[0]:.0f}, {target[1]:.0f}), {remaining:.0f} cm backwards"
