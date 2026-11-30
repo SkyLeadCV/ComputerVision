@@ -157,6 +157,19 @@ def test_still_without_tiles_it_opens_the_fan(camera_matrix, output_dirs, monkey
     assert {108, -108} <= {explorer.wrap_deg(yaw) for yaw in photo_yaws}
 
 
+def test_a_victim_ends_the_exploration_at_once(camera_matrix, output_dirs, monkeypatch):
+    drone, map_link, exploration = synthetic_mission(camera_matrix, monkeypatch)
+    assert exploration.run("test").startswith("back_at_start")
+
+    lines = (output_dirs / "flights" / "test" / "decisions.jsonl").read_text(encoding="utf-8").splitlines()
+    events = [json.loads(line)["event"] for line in lines]
+    found = events.index("victim")
+    # No further stop once seen (docs/mission.md): straight home to lead the team there.
+    assert "stop" not in events[found:]
+    assert "home" in events[found:]
+    assert np.linalg.norm(drone.position) < explorer.MIN_FORWARD_CM
+
+
 def test_the_map_is_complete_after_stops_without_new_floor(camera_matrix, output_dirs, monkeypatch):
     drone, map_link, exploration = synthetic_mission(camera_matrix, monkeypatch)
     # Blind for good after the first move, as in the right arm's dead end on 30-11: no stop adds floor any more.
