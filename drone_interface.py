@@ -201,7 +201,7 @@ class TelloDrone(DroneInterface):
         while True:
             with self.lock:
                 idle_s = time.monotonic() - self.last_sent_time
-                if self.flying and idle_s >= KEEPALIVE_S:
+                if self.flying and not self.closing.is_set() and idle_s >= KEEPALIVE_S:
                     try:
                         # The full reply timeout, not a short one: a reply arriving after giving up on it would be
                         # handed to the next flight command as its own.
@@ -226,9 +226,15 @@ class TelloDrone(DroneInterface):
         # djitellopy sends it without waiting for a reply, so it goes out even when the link has stopped answering.
         self.tello.emergency()
 
-    def _disconnect(self) -> None:
+    def close(self) -> None:
+        # From here on only the landing, or the emergency stop, may go out: on 30-11 a keepalive waiting for the
+        # failed landing to release the lock went out after the emergency, and alongside streamoff.
         self.closing.set()
-        self.tello.end()
+        super().close()
+
+    def _disconnect(self) -> None:
+        with self.lock:
+            self.tello.end()
 
 
 def main() -> None:

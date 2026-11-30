@@ -99,6 +99,7 @@ class FakeTello:
         self.timeouts = []
         self.busy = False
         self.overlaps = 0
+        self.emergency_s = 0.0
 
     def connect(self):
         pass
@@ -134,6 +135,8 @@ class FakeTello:
     def emergency(self):
         # djitellopy sends it and returns at once, without a reply.
         self.sent.append("emergency")
+        # Its socket send and log line let other threads run before it returns.
+        time.sleep(self.emergency_s)
 
     def get_current_state(self):
         return {"yaw": 90, "pitch": 0, "roll": 0, "tof": 80, "bat": 50}
@@ -238,6 +241,16 @@ def test_keepalive_never_goes_out_during_a_command(quick_tello):
     assert fake.overlaps == 0
     assert fake.sent[:2] == ["takeoff", "forward 200"]
     assert drone_interface.KEEPALIVE_COMMAND in fake.sent[2:]
+
+
+def test_no_keepalive_goes_out_after_a_failed_landing(quick_tello):
+    quick_tello.tello.delays_s["land"] = 0.5
+    quick_tello.tello.replies["land"] = "Aborting command 'land'. Did not receive a response after 5 seconds"
+    quick_tello.tello.emergency_s = 0.05
+    quick_tello.send("takeoff")
+    quick_tello.close()
+    time.sleep(0.5)
+    assert quick_tello.tello.sent == ["takeoff", "land", "emergency"]
 
 
 def test_unity_landing_that_never_answers_ends_the_flight_quickly(simulator, monkeypatch):
