@@ -100,6 +100,11 @@ class FakeTello:
         self.busy = False
         self.overlaps = 0
         self.emergency_s = 0.0
+        # djitellopy's receiver thread queues every reply here, and each command takes the first one waiting.
+        self.udp = {"responses": []}
+
+    def get_own_udp_object(self):
+        return self.udp
 
     def connect(self):
         pass
@@ -125,7 +130,8 @@ class FakeTello:
             self.sent_times.append(time.monotonic())
             self.timeouts.append(timeout)
             time.sleep(self.delays_s.get(command, 0.0))
-            reply = self.replies.get(command, "ok")
+            responses = self.udp["responses"]
+            reply = responses.pop(0).decode("utf-8") if responses else self.replies.get(command, "ok")
             if isinstance(reply, BaseException):
                 raise reply
             return reply
@@ -251,6 +257,14 @@ def test_no_keepalive_goes_out_after_a_failed_landing(quick_tello):
     quick_tello.close()
     time.sleep(0.5)
     assert quick_tello.tello.sent == ["takeoff", "land", "emergency"]
+
+
+def test_a_stale_reply_is_not_taken_for_the_next_command(tello):
+    # As on 30-11: streamon's "ok" is still waiting when takeoff goes out. The takeoff's own reply is an error here,
+    # so only taking the leftover would read "ok".
+    tello.tello.udp["responses"].append(b"ok")
+    tello.tello.replies["takeoff"] = "error No valid imu"
+    assert tello.send("takeoff") == "error No valid imu"
 
 
 def test_unity_landing_that_never_answers_ends_the_flight_quickly(simulator, monkeypatch):

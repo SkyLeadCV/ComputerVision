@@ -193,6 +193,10 @@ class TelloDrone(DroneInterface):
         return reply
 
     def _exchange(self, command: str, timeout_s: int) -> str:
+        # With the lock held no other command is waiting, so any reply already queued belongs to an earlier one, and
+        # djitellopy would hand it to this command. On 30-11 a garbled first packet shifted every reply by one: takeoff
+        # got streamon's "ok" at once, the explorer took it as airborne at 10 cm and its turn failed with Not joystick.
+        self.tello.get_own_udp_object()["responses"].clear()
         self.last_sent_time = time.monotonic()
         return self.tello.send_command_with_return(command, timeout=timeout_s)
 
