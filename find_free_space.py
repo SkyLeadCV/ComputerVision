@@ -11,11 +11,13 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from apply_morphology import refine_mask
 from image_io import list_images, read_image, write_image
 from rectify_floor import NON_FLOOR_BRIGHTNESS, apply_homography
 
 FRAMES_DIR = Path("frames")
-MASKS_DIR = Path("morphology")
+# The threshold's mask, not morphology/'s: marks on the floor are told apart before the closing (fill_floor_marks).
+SEGMENTATION_DIR = Path("segmentation")
 TOP_VIEW_DIR = Path("top_view")
 OUTPUT_DIR = Path("free_space")
 
@@ -25,6 +27,22 @@ SWEEP_STEP_DEG = 0.5
 SWEEP_HALF_ANGLE_DEG = 45.0
 RAY_STEP_CM = 2.0
 MAX_RANGE_CM = 600.0
+
+# A hole that floor surrounds on every side and that fits in one tile on the floor plane is a mark on the floor, not
+# an obstacle. Projected onto the floor, a flat mark keeps its size, while anything standing on it stretches away
+# from the camera by distance x height / (camera height - height): from the 1.4 m blind zone, 60 cm is reached by
+# anything about 25 cm tall, far below the 80 cm flight height. On 30-11 a faint stain of hue 22-27 on a tile, just
+# under the floor's 28, became a 30 px hole that stopped four rays at 2.1 m and walled the drone in.
+FLOOR_MARK_MAX_CM = 60.0
+# A mark is also as bright and as grey as the floor around it, and only its hue fell outside the threshold. Darker or
+# lighter holes are things on the floor whose top may look small: a cabinet's dark plinth below a body the threshold
+# takes for floor, legs, wheels, a bag. Medians against the floor just around the hole: the 30-11 stain's pieces
+# differ by -10 to +2 in value and -1 to +7 in saturation; the nearest real obstacles measured, a cabinet wheel at -23
+# and dark holes from -32 to -77 in value, and a socket at +52.
+FLOOR_MARK_MAX_VALUE_DIFFERENCE = 15
+FLOOR_MARK_MAX_SATURATION_DIFFERENCE = 15
+# Wide enough around the hole to sample floor past its blurred edge.
+FLOOR_MARK_RING_KERNEL = np.ones((9, 9), np.uint8)
 
 # Above the false jumps between neighbouring rays: up to ~20 cm along a wall seen at a grazing
 # angle and ~15 cm from the ragged mask edge at 6 m. A shallower pocket cannot hold the drone anyway.
@@ -82,6 +100,41 @@ def floor_canvas(
 
 def to_px(transform: np.ndarray, points_cm: np.ndarray) -> np.ndarray:
     return apply_homography(transform, np.atleast_2d(points_cm)).round().astype(np.int32)
+
+
+def fill_floor_marks(frame: np.ndarray, floor_mask: np.ndarray, image_to_floor: np.ndarray) -> np.ndarray:
+    """Return the mask with every mark on the floor filled as floor: a hole surrounded by floor, no deeper than
+    FLOOR_MARK_MAX_CM on the floor plane and as bright and grey as the floor around it.
+
+    It takes segment_floor's mask, before apply_morphology's closing: the closing erases thin legs on purpose and
+    leaves only their feet as small holes, which would pass for marks. Before it, a leg still joins its table top.
+    """
+    height, width = floor_mask.shape
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats((floor_mask == 0).astype(np.uint8), connectivity=8)
+    filled = floor_mask.copy()
+    for label in range(1, count):
+        x, y, box_width, box_height, _ = stats[label]
+        # A hole reaching the image border may go on beyond it, so floor does not surround it.
+        if x == 0 or y == 0 or x + box_width == width or y + box_height == height:
+            continue
+        rows, columns = np.nonzero(labels[y:y + box_height, x:x + box_width] == label)
+        rows, columns = rows + y, columns + x
+        floor_points = apply_homography(image_to_floor, np.column_stack([columns, rows]).astype(float))
+        # Along the line of sight, which is where something standing stretches; the camera is at the floor origin.
+        distances = np.linalg.norm(floor_points, axis=1)
+        if distances.max() - distances.min() > FLOOR_MARK_MAX_CM:
+            continue
+        pad = FLOOR_MARK_RING_KERNEL.shape[0] // 2
+        window = np.s_[max(y - pad, 0):y + box_height + pad, max(x - pad, 0):x + box_width + pad]
+        hole = labels[window] == label
+        ring = cv2.dilate(hole.astype(np.uint8), FLOOR_MARK_RING_KERNEL).astype(bool) & ~hole & (floor_mask[window] > 0)
+        value, saturation = hsv[window][..., 2], hsv[window][..., 1]
+        value_difference = np.median(value[hole]) - np.median(value[ring])
+        saturation_difference = np.median(saturation[hole]) - np.median(saturation[ring])
+        if abs(value_difference) <= FLOOR_MARK_MAX_VALUE_DIFFERENCE and abs(saturation_difference) <= FLOOR_MARK_MAX_SATURATION_DIFFERENCE:
+            filled[rows, columns] = 255
+    return filled
 
 
 def sweep(floor_mask: np.ndarray, floor_to_image: np.ndarray, image_to_floor: np.ndarray) -> dict[str, np.ndarray]:
@@ -571,9 +624,10 @@ def draw_moves_photo(
 
 def process(frame_name: str) -> None:
     frame = read_image(FRAMES_DIR / f"{frame_name}.jpg")
-    floor_mask = read_image(MASKS_DIR / f"{frame_name}_mask.png", cv2.IMREAD_GRAYSCALE)
+    raw_mask = read_image(SEGMENTATION_DIR / f"{frame_name}_mask.png", cv2.IMREAD_GRAYSCALE)
     with np.load(TOP_VIEW_DIR / f"{frame_name}_floor.npz") as floor:
         image_to_floor = floor["image_to_floor"]
+    floor_mask = refine_mask(fill_floor_marks(frame, raw_mask, image_to_floor))
     floor_to_image = np.linalg.inv(image_to_floor)
     out = OUTPUT_DIR / frame_name
     out.mkdir(parents=True, exist_ok=True)

@@ -16,7 +16,7 @@ from detect_corners import EDGE_TOLERANCE_KERNEL, detect_tile
 from detect_edges import detect_floor_edges
 from detect_lines import detect_line_segments
 from find_free_space import (
-    allowed_distances, close_pockets, drone_safe_area, free_polygon_from_drone, sweep, tello_command,
+    allowed_distances, close_pockets, drone_safe_area, fill_floor_marks, free_polygon_from_drone, sweep, tello_command,
 )
 from group_lines import group_into_families
 from image_io import list_images, read_image
@@ -54,7 +54,8 @@ def analyze_frame(frame: np.ndarray, camera_matrix: np.ndarray) -> FreeSpace | N
     Without a tile there is no floor scale, so nothing can be measured; the caller takes another photo.
     """
     inverse_camera_matrix = np.linalg.inv(camera_matrix)
-    floor_mask = refine_mask(segment_floor(frame))
+    raw_mask = segment_floor(frame)
+    floor_mask = refine_mask(raw_mask)
     edges = detect_floor_edges(frame, floor_mask)
     segments = detect_line_segments(edges).astype(float)
     labels, vanishing_points = group_into_families(segments, (frame.shape[1], frame.shape[0]))
@@ -66,6 +67,8 @@ def analyze_frame(frame: np.ndarray, camera_matrix: np.ndarray) -> FreeSpace | N
     axes = floor_axes(vanishing_points, inverse_camera_matrix, tile_corners.mean(axis=0))
     camera_height = estimate_camera_height(tile_corners, floor_homography(inverse_camera_matrix, axes, 1.0))
     image_to_floor = floor_homography(inverse_camera_matrix, axes, camera_height)
+
+    floor_mask = refine_mask(fill_floor_marks(frame, raw_mask, image_to_floor))
 
     rays = sweep(floor_mask, np.linalg.inv(image_to_floor), image_to_floor)
     stops, kinds, _ = close_pockets(rays)
