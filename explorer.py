@@ -34,6 +34,7 @@ from find_free_space import (
 from free_space_fast import FreeSpace, analyze_frame
 from guide import CLIMB_CM, Guide, land
 from security_check import SecurityGate
+from tracker import LiveView
 from image_io import write_image
 from victim_detection import Victim, VictimDetector
 
@@ -646,6 +647,8 @@ class Explorer:
                  guide: Guide | None = None, gate: SecurityGate | None = None) -> None:
         self.drone, self.see, self.clock, self.fov, self.map = drone, see, clock, fov, map_link
         self.room, self.guide, self.gate = room, guide, gate
+        # Whether the security check has let the mission go on; with no check there is nothing to unlock.
+        self.unlocked = gate is None
         self.grid = Grid()
         self.position = np.zeros(2)
         self.yaw_deg = 0.0
@@ -1075,10 +1078,12 @@ class Explorer:
         self.takeoff_yaw_deg = self.drone.get_state()["yaw_deg"]
         self.read_state()
         self.log.note("takeoff", f"in the air: {self.state}", state=self.state)
-        if self.gate is not None and not self.gate.run(self):
-            self.log.note("land", "access denied: landing at take-off")
-            land(self)
-            return "access_denied", "wrong card code"
+        if self.gate is not None:
+            if not self.gate.run(self):
+                self.log.note("land", "access denied: landing at take-off")
+                land(self)
+                return "access_denied", "wrong card code"
+            self.unlocked = True
 
         reason = "back_at_start"
         floor_seen = 0
@@ -1154,9 +1159,13 @@ def main() -> None:
     parser.add_argument("--map", metavar="HOST", help="Unity map's address; without it the flight is only recorded")
     parser.add_argument("--security", action="store_true",
                         help="after take-off, read the team's cards and only explore with the right code (security_check.py)")
+    parser.add_argument("--live", action="store_true",
+                        help="show the drone's video live with its frame rate, tracking faces once unlocked (tracker.py)")
     args = parser.parse_args()
     if args.security and args.synthetic:
         parser.error("--security needs a camera: the synthetic drone takes no photos")
+    if args.live and not args.tello:
+        parser.error("--live needs the real drone's video stream")
 
     with np.load(CALIBRATION_FILE) as calibration:
         camera_matrix = calibration["camera_matrix"]
@@ -1178,9 +1187,19 @@ def main() -> None:
 
     map_link = MapLink(session, args.map)
     explorer = Explorer(drone, see, clock, camera_fov(camera_matrix), map_link, room, guide, gate)
+    live = None
+    if args.live:
+        video = drone.drone.video
+        # The Tello's stream arrives in RGB; everything else here works in OpenCV's BGR.
+        live = LiveView(lambda: cv2.cvtColor(video.frame, cv2.COLOR_RGB2BGR), FLIGHTS_DIR / session / "live.mp4",
+                        status=lambda: f"stop {explorer.stops}  victims {len(explorer.victims)}"
+                                       + ("" if explorer.unlocked else "  locked"),
+                        tracking=lambda: explorer.unlocked).start()
     try:
         result = explorer.run(session)
     finally:
+        if live is not None:
+            live.stop()
         drone.close()
         map_link.close()
     print(f"{result}: {explorer.stops} stops, {len(explorer.victims)} victims, {map_link.seq} messages in {map_link.path}, decisions in {FLIGHTS_DIR / session}/, grid images in {explorer.output_dir}/")
