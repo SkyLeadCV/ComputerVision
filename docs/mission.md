@@ -26,6 +26,9 @@ OK as one big dot and RESET as a cross. The code is **S, O, S, OK**.
   at **waist height**, its centre 80-95 cm from the floor, 1 to 2.5 m from the drone. From 3 m the dashes are too thin
   to read, and a card cut by the edge of the photo is not read.
 
+- With `--live` as well, the live video window starts tracking the team's faces (`tracker.py`) as soon as the right
+  code is accepted.
+
 ## 3. Exploring
 
 - At each stop the drone sweeps ahead, right and left, and moves on towards floor it has not seen yet

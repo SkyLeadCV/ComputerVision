@@ -23,7 +23,8 @@ person detector used to spot the victim.
   - [4. Exploring](#4-exploring)
   - [5. Finding the victim](#5-finding-the-victim)
   - [6. Back home and guiding the rescuer](#6-back-home-and-guiding-the-rescuer)
-  - [7. The 3D map and the simulator in Unity](#7-the-3d-map-and-the-simulator-in-unity)
+  - [7. Live video and the face tracker](#7-live-video-and-the-face-tracker)
+  - [8. The 3D map and the simulator in Unity](#8-the-3d-map-and-the-simulator-in-unity)
 - [Results](#results)
 - [Repository structure](#repository-structure)
 - [Installation](#installation)
@@ -240,7 +241,26 @@ floor with the same homography, so the victim is marked on the map in centimetre
   distance: *d = f · 15 cm / face width in pixels*. The drone then flies the route backwards, one step at a time, only
   as far as keeps the rescuer within 1.5 m, and lands 1 m before the victim.
 
-### 7. The 3D map and the simulator in Unity
+### 7. Live video and the face tracker
+
+With `--live`, a window shows the drone's video as it arrives, with its **frame rate (FPS)** on screen and the state
+of the mission, and records it to `flights/<session>/live.mp4`. It runs in its own thread, so the video keeps its own
+pace while the mission waits for the drone's slower moves.
+
+Once the security code has been accepted, the window also **tracks the faces of the team** with a box
+(`tracker.py`):
+
+1. **Detect**: Viola-Jones finds a frontal face, searched in a half-size frame to save time.
+2. **Predict**: a **Kalman filter** with constant velocity predicts where the face will be in the next frame, from its
+   position and how fast it was moving.
+3. **Search near the prediction**: only a window around the predicted position is searched, which takes about 5 ms per
+   frame instead of 41 ms for the whole frame. Of several faces there, the one closest to the prediction is the same
+   person.
+4. **Correct**: the face found corrects the prediction (green box). A frame without the face keeps the box moving along
+   the prediction (orange box) for up to half a second, which bridges a turned head or a blurred frame; after that the
+   face is lost and searched for in the whole frame again.
+
+### 8. The 3D map and the simulator in Unity
 
 The brain sends every observation as one JSON line over TCP ([`docs/protocol.md`](docs/protocol.md)). Unity starts
 from a **solid block of 10 cm voxels** and, for every ray, carves out the air the camera saw. It also draws the trail,
@@ -296,6 +316,7 @@ The flight ended during the guiding, when the Tello did not answer one command f
 ├── victim_detection.py      YOLO victims placed on the floor
 ├── detect_rescuer.py        Viola-Jones face and pinhole distance
 ├── guide.py                 guiding the rescuer
+├── tracker.py               live video with FPS and the face tracker (Viola-Jones + Kalman)
 ├── generate_observations.py synthetic map messages, to develop the Unity map alone
 ├── capture_photos.py        save undistorted Tello photos by hand
 └── image_io.py              image reading and writing that fails loudly
@@ -352,7 +373,15 @@ python explorer.py --sim 127.0.0.1 --map 127.0.0.1
 map, place the drone facing into the room with the team behind it, and run:
 
 ```bash
-python explorer.py --tello --map 127.0.0.1 --security
+python explorer.py --tello --map 127.0.0.1 --security --live
+```
+
+`--live` opens the live video window with the FPS and, once the code is accepted, the face tracker. The tracker can
+also be tried on its own with the laptop's webcam:
+
+```bash
+python tracker.py            # Q quits
+python tracker.py --record   # also saves tracker.mp4
 ```
 
 Hold each card at waist height, 1 to 2.5 m from the drone, for about 3 s, and take it away before the next one.
@@ -405,6 +434,7 @@ skipped unless the test video's outputs are present.
 | Homography | `rectify_floor.py`, `free_space_fast.py`, `victim_detection.py` |
 | Viola-Jones (Haar, integral image, AdaBoost, cascade) | `detect_rescuer.py` |
 | Connected components | `security_check.py`, `find_free_space.py` |
+| Kalman filter (constant velocity) | `tracker.py` |
 
 ## Limitations and future work
 
