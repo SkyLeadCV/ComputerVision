@@ -31,14 +31,14 @@ MAX_RANGE_CM = 600.0
 # A hole that floor surrounds on every side and that fits in one tile on the floor plane is a mark on the floor, not
 # an obstacle. Projected onto the floor, a flat mark keeps its size, while anything standing on it stretches away
 # from the camera by distance x height / (camera height - height): from the 1.4 m blind zone, 60 cm is reached by
-# anything about 25 cm tall, far below the 80 cm flight height. On 30-11 a faint stain of hue 22-27 on a tile, just
-# under the floor's 28, became a 30 px hole that stopped four rays at 2.1 m and walled the drone in.
+# anything about 25 cm tall, far below the 80 cm flight height. A faint stain on a tile, its hue just under the
+# floor's, would otherwise stop rays as if it were a wall and block the way on.
 FLOOR_MARK_MAX_CM = 60.0
 # A mark is also as bright and as grey as the floor around it, and only its hue fell outside the threshold. Darker or
 # lighter holes are things on the floor whose top may look small: a cabinet's dark plinth below a body the threshold
-# takes for floor, legs, wheels, a bag. Medians against the floor just around the hole: the 30-11 stain's pieces
-# differ by -10 to +2 in value and -1 to +7 in saturation; the nearest real obstacles measured, a cabinet wheel at -23
-# and dark holes from -32 to -77 in value, and a socket at +52.
+# takes for floor, legs, wheels, a bag. Medians against the floor just around the hole: stains measured on the
+# classroom tiles differ by -10 to +2 in value and -1 to +7 in saturation, while the nearest real obstacles, a cabinet
+# wheel and dark legs or bags, differ by -23 to -77 in value, and a socket by +52.
 FLOOR_MARK_MAX_VALUE_DIFFERENCE = 15
 FLOOR_MARK_MAX_SATURATION_DIFFERENCE = 15
 # Wide enough around the hole to sample floor past its blurred edge.

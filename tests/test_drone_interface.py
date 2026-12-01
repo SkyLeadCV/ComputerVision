@@ -118,7 +118,7 @@ class FakeTello:
         return SimpleNamespace(frame=frame)
 
     def send_command_with_return(self, command, timeout):
-        # djitellopy type-checks its arguments and rejects a float timeout, which the first flight hit.
+        # djitellopy type-checks its arguments and rejects a float timeout.
         if not isinstance(timeout, int):
             raise TypeError(f"timeout must be an int, got {type(timeout).__name__}")
         # A second command while one waits for its reply would get the other's reply from djitellopy.
@@ -260,7 +260,7 @@ def test_no_keepalive_goes_out_after_a_failed_landing(quick_tello):
 
 
 def test_a_stale_reply_is_not_taken_for_the_next_command(tello):
-    # As on 30-11: streamon's "ok" is still waiting when takeoff goes out. The takeoff's own reply is an error here,
+    # Streamon's "ok" is still waiting when takeoff goes out. The takeoff's own reply is an error here,
     # so only taking the leftover would read "ok".
     tello.tello.udp["responses"].append(b"ok")
     tello.tello.replies["takeoff"] = "error No valid imu"

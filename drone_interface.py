@@ -30,9 +30,8 @@ REPLY_TIMEOUT_S = 20
 # Landing at the end of a flight waits this long and no more: a landing from the flight height takes about 3 s, and a
 # drone that has not landed by then is cut off with emergency instead of leaving the operator 20 s without control.
 LAND_TIMEOUT_S = 5
-# The Tello lands by itself after 15 s without a command, and the brain can think for longer between two commands:
-# on 30-11 the first photo took 15.2 s and the drone was on the ground when the next turn went out. A command every
-# 5 s leaves room for a slow reply before the 15 s run out.
+# The Tello lands by itself after 15 s without a command, and the brain can take longer than that between two
+# commands, for example to analyse a photo on a busy laptop. A command every 5 s leaves room for a slow reply.
 KEEPALIVE_S = 5
 # Answered "ok" in any state and SDK version without moving the drone; djitellopy's "keepalive" needs SDK 3.0.
 KEEPALIVE_COMMAND = "command"
@@ -194,8 +193,8 @@ class TelloDrone(DroneInterface):
 
     def _exchange(self, command: str, timeout_s: int) -> str:
         # With the lock held no other command is waiting, so any reply already queued belongs to an earlier one, and
-        # djitellopy would hand it to this command. On 30-11 a garbled first packet shifted every reply by one: takeoff
-        # got streamon's "ok" at once, the explorer took it as airborne at 10 cm and its turn failed with Not joystick.
+        # djitellopy would hand it to this command. A garbled packet would otherwise shift every reply by one: takeoff
+        # would get streamon's "ok" while still on the ground.
         self.tello.get_own_udp_object()["responses"].clear()
         self.last_sent_time = time.monotonic()
         return self.tello.send_command_with_return(command, timeout=timeout_s)
@@ -231,8 +230,8 @@ class TelloDrone(DroneInterface):
         self.tello.emergency()
 
     def close(self) -> None:
-        # From here on only the landing, or the emergency stop, may go out: on 30-11 a keepalive waiting for the
-        # failed landing to release the lock went out after the emergency, and alongside streamoff.
+        # From here on only the landing, or the emergency stop, may go out: a keepalive waiting for a failed landing to
+        # release the lock would otherwise go out after the emergency stop.
         self.closing.set()
         super().close()
 

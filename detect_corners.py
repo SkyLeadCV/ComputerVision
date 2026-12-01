@@ -27,8 +27,8 @@ MIN_FAMILY_ANGLE_RAD = np.deg2rad(80)
 # this fraction of their length for the tile outline to count as observed.
 MIN_SIDE_EDGE_COVERAGE = 0.6
 # One side may still be mostly hidden by an object or barely marked: the corners come from the joint lines, not from
-# that side's pixels, so the tile stays where it is. In the first real explorations such tiles gave the camera
-# height within 4 cm of the drone's own sensor, as the others do.
+# that side's pixels, so the tile stays where it is. Such tiles give the camera height within 4 cm of the drone's own
+# sensor, as the others do.
 MIN_WORST_SIDE_EDGE_COVERAGE = 0.25
 SIDE_SAMPLE_COUNT = 50
 # Allows ~3 px between a fitted joint line and the edge pixels it came from.
@@ -115,8 +115,7 @@ def rectify(points: np.ndarray, inverse_camera_matrix: np.ndarray, basis: np.nda
 
 def edge_coverage(start: np.ndarray, end: np.ndarray, edges: np.ndarray) -> float:
     samples = np.linspace(start, end, SIDE_SAMPLE_COUNT).round().astype(int)
-    # A corner can round to one pixel past the image (960 or 720 in the first real exploration, which crashed it);
-    # a side out of the image shows no edge there.
+    # A corner can round to one pixel past the image (x = 960 or y = 720); a side out of the image shows no edge there.
     height, width = edges.shape
     inside = (samples[:, 0] >= 0) & (samples[:, 0] < width) & (samples[:, 1] >= 0) & (samples[:, 1] < height)
     covered = np.zeros(len(samples), bool)

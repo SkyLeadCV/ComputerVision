@@ -161,7 +161,7 @@ namespace SkyLead.Map.Tests
         [Test]
         public void ADroneFarFromTheSimulatorsPadStillCarvesItsFloor()
         {
-            // Where the second real exploration flew (25-11), turned, and well outside the old classroom-sized block.
+            // Where a real exploration flew, turned, and well outside a block sized to the simulator's classroom.
             receiver.Receive(SessionStartLine("s"));
             receiver.Receive(ObservationAt(-241f, 297f, -144f, 300f));
 
