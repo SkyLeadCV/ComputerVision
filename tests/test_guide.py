@@ -109,3 +109,17 @@ def test_a_face_to_the_right_is_to_the_side_by_the_pinhole_model(camera_matrix):
     # A face fx / 2 px right of the centre is half as far to the side as it is ahead.
     ahead, sideways = guide.rescuer_offset_cm(Rescuer(face_box(cx + fx / 2), 120.0), camera_matrix)
     assert (ahead, sideways) == pytest.approx((120.0, 60.0), abs=0.5)
+
+
+def test_a_failure_while_guiding_ends_the_session_as_an_error(camera_matrix, output_dirs, monkeypatch):
+    drone, map_link, exploration = synthetic_mission(camera_matrix, monkeypatch, guided=True)
+
+    def no_reply_when_guiding(command, timeout_s=None):
+        if command.startswith("back") and exploration.guide.guiding:
+            raise TimeoutError(f"Aborting command '{command}'")
+        return explorer.SyntheticDrone._send(drone, command, timeout_s)
+
+    monkeypatch.setattr(drone, "_send", no_reply_when_guiding)
+    with pytest.raises(TimeoutError):
+        exploration.run("test")
+    assert recorded_messages(map_link)[-1]["reason"] == "error"
