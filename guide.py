@@ -1,7 +1,7 @@
 """Guide the rescuer to the victim: the phase after the exploration has flown back to take-off.
 
-The drone climbs to face height, turns to look back along the route and waits for the rescuer's face
-(Viola-Jones, detect_rescuer.py). It then flies the A* route over floor it has already seen backwards, so the
+At the pad the drone turns to face the team, who wait behind it (docs/mission.md), climbs to face height and
+waits for the rescuer's face (Viola-Jones, detect_rescuer.py). It then flies the A* route over floor it has already seen backwards, so the
 camera keeps the rescuer in sight, and measures the rescuer's distance before every step so that it never grows
 past MAX_RESCUER_CM. It lands STOP_SHORT_CM before the victim.
 """
@@ -25,6 +25,8 @@ STOP_SHORT_CM = 100.0
 # Photos without the rescuer within reach before the drone gives up and lands: about a minute on the real drone,
 # which takes a photo a second after its last command (STREAM_SETTLE_S in drone_interface.py).
 MAX_WAIT_PHOTOS = 60
+# Where the team waits, in the map frame (yaw 0 at take-off): behind the pad (docs/mission.md).
+TEAM_HEADING_DEG = 180.0
 
 
 class Guide:
@@ -40,8 +42,9 @@ class Guide:
         victim = np.mean(points, axis=0)
         path = explorer.path_to(victim)
         if path is None:
-            explorer.log.note("guide", f"no path to victim {victim_id} at ({victim[0]:.0f}, {victim[1]:.0f}): no guiding",
-                              victim=victim)
+            explorer.log.note("guide", f"no path to victim {victim_id} at ({victim[0]:.0f}, {victim[1]:.0f}): no guiding, "
+                              "landing at take-off", victim=victim)
+            land(explorer)
             return "back_at_start", f"no path to victim {victim_id}"
         near = [index for index, cell in enumerate(path)
                 if np.linalg.norm(explorer.grid.centre(*cell) - victim) <= STOP_SHORT_CM]
@@ -51,8 +54,18 @@ class Guide:
                           f"route {full} cells, cut to {len(path)} to stop {STOP_SHORT_CM:.0f} cm short", victim=victim,
                           sightings=points, path=path, full_path_cells=full)
 
+        # The team waits behind the take-off pad (docs/mission.md), so the drone faces them, opposite to its take-off
+        # heading, before climbing to face height and waiting for the first face.
+        explorer.turn(TEAM_HEADING_DEG - explorer.yaw_deg)
         explorer.command(f"up {CLIMB_CM}")
-        for target in explorer.legs(path):
+        explorer.log.note("guide", f"facing the team at yaw {explorer.yaw_deg:.0f}, {CLIMB_CM} cm higher: waiting for a face",
+                          yaw_deg=explorer.yaw_deg)
+        if self.wait_for_rescuer(explorer) is None:
+            explorer.log.note("guide", f"no rescuer within reach in {MAX_WAIT_PHOTOS} photos: landing at take-off",
+                              position=explorer.position)
+            land(explorer)
+            return "rescuer_lost", f"no rescuer within {MAX_RESCUER_CM:.0f} cm at take-off"
+        for target in explorer.legs(path, keep_clear=True):
             offset = target - explorer.position
             remaining = float(np.linalg.norm(offset))
             explorer.log.note("guide_leg", f"leg to ({target[0]:.0f}, {target[1]:.0f}), {remaining:.0f} cm backwards"

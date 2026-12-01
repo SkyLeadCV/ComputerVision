@@ -93,8 +93,18 @@ class FakeTello:
 
     def __init__(self):
         self.replies = {}
+        self.delays_s = {}
         self.sent = []
+        self.sent_times = []
         self.timeouts = []
+        self.busy = False
+        self.overlaps = 0
+        self.emergency_s = 0.0
+        # djitellopy's receiver thread queues every reply here, and each command takes the first one waiting.
+        self.udp = {"responses": []}
+
+    def get_own_udp_object(self):
+        return self.udp
 
     def connect(self):
         pass
@@ -111,16 +121,28 @@ class FakeTello:
         # djitellopy type-checks its arguments and rejects a float timeout, which the first flight hit.
         if not isinstance(timeout, int):
             raise TypeError(f"timeout must be an int, got {type(timeout).__name__}")
-        self.sent.append(command)
-        self.timeouts.append(timeout)
-        reply = self.replies.get(command, "ok")
-        if isinstance(reply, BaseException):
-            raise reply
-        return reply
+        # A second command while one waits for its reply would get the other's reply from djitellopy.
+        if self.busy:
+            self.overlaps += 1
+        self.busy = True
+        try:
+            self.sent.append(command)
+            self.sent_times.append(time.monotonic())
+            self.timeouts.append(timeout)
+            time.sleep(self.delays_s.get(command, 0.0))
+            responses = self.udp["responses"]
+            reply = responses.pop(0).decode("utf-8") if responses else self.replies.get(command, "ok")
+            if isinstance(reply, BaseException):
+                raise reply
+            return reply
+        finally:
+            self.busy = False
 
     def emergency(self):
         # djitellopy sends it and returns at once, without a reply.
         self.sent.append("emergency")
+        # Its socket send and log line let other threads run before it returns.
+        time.sleep(self.emergency_s)
 
     def get_current_state(self):
         return {"yaw": 90, "pitch": 0, "roll": 0, "tof": 80, "bat": 50}
@@ -140,7 +162,9 @@ def fake_tello(tmp_path, monkeypatch, camera_matrix):
 
 @pytest.fixture
 def tello(fake_tello):
-    return TelloDrone()
+    drone = TelloDrone()
+    yield drone
+    drone.closing.set()
 
 
 def test_tello_photo_is_bgr(tello):
@@ -184,6 +208,63 @@ def test_a_landing_that_fails_stops_the_motors(tello, landing):
     tello.close()
     assert tello.tello.sent == ["takeoff", "land", "emergency"]
     assert not tello.flying
+
+
+@pytest.fixture
+def quick_tello(fake_tello, monkeypatch):
+    """A Tello whose keepalive period is short enough to watch several of them in a test."""
+    monkeypatch.setattr(drone_interface, "KEEPALIVE_S", 0.2)
+    drone = TelloDrone()
+    yield drone
+    drone.closing.set()
+
+
+def test_tello_keeps_the_link_alive_while_the_brain_thinks(quick_tello):
+    quick_tello.send("takeoff")
+    time.sleep(1.0)
+    fake = quick_tello.tello
+    assert fake.sent[0] == "takeoff"
+    assert fake.sent[1:].count(drone_interface.KEEPALIVE_COMMAND) >= 3
+    # The real drone lands after 15 s without a command; here no gap may grow much past the 0.2 s period.
+    gaps = np.diff(fake.sent_times + [time.monotonic()])
+    assert gaps.max() < 0.35
+
+
+def test_tello_sends_no_keepalive_on_the_ground(quick_tello):
+    time.sleep(0.6)
+    quick_tello.send("takeoff")
+    quick_tello.send("land")
+    time.sleep(0.6)
+    assert quick_tello.tello.sent == ["takeoff", "land"]
+
+
+def test_keepalive_never_goes_out_during_a_command(quick_tello):
+    quick_tello.tello.delays_s["forward 200"] = 1.0
+    quick_tello.send("takeoff")
+    quick_tello.send("forward 200")
+    time.sleep(0.5)
+    fake = quick_tello.tello
+    assert fake.overlaps == 0
+    assert fake.sent[:2] == ["takeoff", "forward 200"]
+    assert drone_interface.KEEPALIVE_COMMAND in fake.sent[2:]
+
+
+def test_no_keepalive_goes_out_after_a_failed_landing(quick_tello):
+    quick_tello.tello.delays_s["land"] = 0.5
+    quick_tello.tello.replies["land"] = "Aborting command 'land'. Did not receive a response after 5 seconds"
+    quick_tello.tello.emergency_s = 0.05
+    quick_tello.send("takeoff")
+    quick_tello.close()
+    time.sleep(0.5)
+    assert quick_tello.tello.sent == ["takeoff", "land", "emergency"]
+
+
+def test_a_stale_reply_is_not_taken_for_the_next_command(tello):
+    # As on 30-11: streamon's "ok" is still waiting when takeoff goes out. The takeoff's own reply is an error here,
+    # so only taking the leftover would read "ok".
+    tello.tello.udp["responses"].append(b"ok")
+    tello.tello.replies["takeoff"] = "error No valid imu"
+    assert tello.send("takeoff") == "error No valid imu"
 
 
 def test_unity_landing_that_never_answers_ends_the_flight_quickly(simulator, monkeypatch):

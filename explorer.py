@@ -32,7 +32,7 @@ from find_free_space import (
     STOP_OBSTACLE, STOP_RANGE, SWEEP_STEP_DEG, allowed_distances, drone_safe_area, free_polygon_from_drone,
 )
 from free_space_fast import FreeSpace, analyze_frame
-from guide import CLIMB_CM, Guide
+from guide import CLIMB_CM, Guide, land
 from image_io import write_image
 from victim_detection import Victim, VictimDetector
 
@@ -63,11 +63,25 @@ MIN_NEW_CELLS = 36
 NEW_AREA_RAY_STEP_DEG = 2.5
 # A safety cap: the measured classroom takes about 15 stops, so reaching this means the planner is looping.
 MAX_STOPS = 100
+# The map is complete after this many stops in a row that add less than MIN_NEW_CELLS of seen floor (docs/mission.md).
+# On 30-11 the whole U was mapped by stop 5, and stops 6-8 in the right arm's dead end added no floor at all while the
+# planner kept chasing floor its photos could not measure. Three, decided with the team, leave room for a stop whose
+# photos all happen to miss a tile.
+STOPS_WITHOUT_NEW_FLOOR = 3
 MAX_CONFIRMATIONS = 3
 # A move or frontier target ending within one 60 cm tile of an earlier stop is skipped: that spot was already
 # swept, and returning to it only makes the drone shuttle between two stops.
 REVISIT_CM = 60.0
 FRONTIER_HEADINGS_DEG = range(0, 360, 45)
+# The routes back, home and to the victim, keep to the trail, which the drone has flown without touching anything.
+# The shortest route hugs the edge of the safe area, only 24 cm from what the photos saw: on 30-11 two flights home
+# cut past the table block and ended in Motor stop with the nose tipped 14 and 48 degrees. A cell off the trail costs
+# this much more, so the route only leaves the trail for a shortcut at least this many times shorter.
+OFF_TRAIL_COST = 3.0
+# Off the trail, closer than this to a seen obstacle is avoided unless there is no other way: the photos see where
+# things meet the floor, and a table top reaches out past its legs at about the flight height.
+KEEP_CLEAR_CM = 50.0
+NEAR_OBSTACLE_COST = 10.0
 # The Tello needs some margin to land and to fly back; below this it returns to take-off at once.
 LOW_BATTERY_PCT = 20
 
@@ -211,6 +225,19 @@ class Grid:
         cv2.circle(near.view(np.uint8), (int(columns[0]), int(rows[0])), radius, 1, -1)
         return safe | self.trail | (near & (self.cells == FREE))
 
+    def clearance_cm(self) -> np.ndarray:
+        """Distance from each cell to the nearest seen obstacle."""
+        return cv2.distanceTransform((self.cells != OBSTACLE).astype(np.uint8), cv2.DIST_L2, 5) * CELL_CM
+
+    def route_costs(self) -> np.ndarray:
+        """What each cell costs a route back: the trail least, then floor well clear of obstacles."""
+        clear = self.clearance_cm() >= KEEP_CLEAR_CM
+        return np.where(self.trail, 1.0, np.where(clear, OFF_TRAIL_COST, NEAR_OBSTACLE_COST))
+
+    def comfortable(self, passable: np.ndarray) -> np.ndarray:
+        """Where a route back may run straight: the trail, or passable floor well clear of obstacles."""
+        return passable & (self.trail | (self.clearance_cm() >= KEEP_CLEAR_CM))
+
     def clear_distance(self, safe: np.ndarray, position: np.ndarray, heading_deg: float) -> float:
         """How far the drone can fly straight along a heading, up to one step.
 
@@ -266,8 +293,10 @@ def segment_is_passable(grid: Grid, passable: np.ndarray, start: np.ndarray, end
     return bool(np.all(inside & passable[rows, columns]))
 
 
-def astar(passable: np.ndarray, start: tuple[int, int], goal: tuple[int, int]) -> list[tuple[int, int]] | None:
-    """Shortest 8-connected path over passable cells."""
+def astar(passable: np.ndarray, start: tuple[int, int], goal: tuple[int, int],
+          cell_costs: np.ndarray | None = None) -> list[tuple[int, int]] | None:
+    """Cheapest 8-connected path over passable cells: each step costs its length times the cost of the cell it enters,
+    1 everywhere without cell_costs, which gives the shortest path. They must be at least 1 for the heuristic to hold."""
     def heuristic(cell: tuple[int, int]) -> float:
         return math.hypot(cell[0] - goal[0], cell[1] - goal[1])
 
@@ -289,7 +318,7 @@ def astar(passable: np.ndarray, start: tuple[int, int], goal: tuple[int, int]) -
                     continue
                 if not passable[neighbour]:
                     continue
-                new_cost = cost + math.hypot(d_row, d_column)
+                new_cost = cost + math.hypot(d_row, d_column) * (1.0 if cell_costs is None else cell_costs[neighbour])
                 if new_cost < costs.get(neighbour, math.inf):
                     costs[neighbour], parents[neighbour] = new_cost, cell
                     heapq.heappush(queue, (new_cost + heuristic(neighbour), new_cost, neighbour))
@@ -862,10 +891,14 @@ class Explorer:
                           f"{step} < {MIN_FORWARD_CM} cm, next option", **data)
         return False
 
-    def legs(self, path: list[tuple[int, int]]):
+    def legs(self, path: list[tuple[int, int]], keep_clear: bool = False):
         """Yield where each straight leg of an A* path ends, each at most one step from where the drone is when
-        it starts it. The path only crosses floor already seen safe or flown, so the legs need no new photo."""
+        it starts it. The path only crosses floor already seen safe or flown, so the legs need no new photo.
+        With keep_clear, as on the routes back, a leg only runs straight over the trail or floor well clear of
+        obstacles, so it does not cut back the corners the route kept away from."""
         passable = self.grid.passable(self.grid.safe_area(), self.position)
+        if keep_clear:
+            passable = self.grid.comfortable(passable)
         points = [self.grid.centre(*cell) for cell in path]
         index = 0
         while index < len(points) - 1:
@@ -876,8 +909,8 @@ class Explorer:
             index = target
             yield points[target]
 
-    def fly_path(self, path: list[tuple[int, int]]) -> None:
-        for target in self.legs(path):
+    def fly_path(self, path: list[tuple[int, int]], keep_clear: bool = False) -> None:
+        for target in self.legs(path, keep_clear):
             offset = target - self.position
             distance = float(np.linalg.norm(offset))
             self.log.note("leg", f"leg to ({target[0]:.0f}, {target[1]:.0f}), {distance:.0f} cm"
@@ -924,8 +957,8 @@ class Explorer:
         return False
 
     def path_to(self, point: np.ndarray) -> list[tuple[int, int]] | None:
-        """A* path over safe floor and the trail to the reachable cell nearest a point, or None if the drone's
-        own cell is not passable."""
+        """A route back over safe floor and the trail to the reachable cell nearest a point, keeping to the trail
+        and clear of obstacles (route_costs), or None if the drone's own cell is not passable."""
         passable = self.grid.passable(self.grid.safe_area(), self.position)
         start = tuple(int(v[0]) for v in self.grid.index(self.position)[:2])
         if not passable[start]:
@@ -935,7 +968,7 @@ class Explorer:
         reachable = np.argwhere(labels == labels[start])
         row, column, _ = self.grid.index(point)
         goal = reachable[np.argmin(np.hypot(reachable[:, 0] - row[0], reachable[:, 1] - column[0]))]
-        return astar(passable, start, (int(goal[0]), int(goal[1])))
+        return astar(passable, start, (int(goal[0]), int(goal[1])), self.grid.route_costs())
 
     def return_home(self) -> float | None:
         """Fly back to take-off over safe floor and the trail, which always leads back to the pad.
@@ -949,7 +982,7 @@ class Explorer:
             return None
         self.log.note("home", f"path home from ({self.position[0]:.0f}, {self.position[1]:.0f}): {len(path)} cells",
                       position=self.position, path=path)
-        self.fly_path(path)
+        self.fly_path(path, keep_clear=True)
         self.log.note("home", f"{np.linalg.norm(self.position):.0f} cm from take-off", position=self.position)
         return float(np.linalg.norm(self.position))
 
@@ -1002,6 +1035,11 @@ class Explorer:
             reason, outcome = self.fly()
             if reason == "back_at_start" and self.victims and self.guide is not None:
                 reason, outcome = self.guide.run(self)
+            elif reason in ("back_at_start", "low_battery"):
+                # Back at the pad with no one to guide (docs/mission.md): land where it took off.
+                self.log.note("land", f"{reason}, no guiding: landing at take-off, {outcome}", reason=reason,
+                              position=self.position)
+                land(self)
             return f"{reason}, {outcome}"
         except KeyboardInterrupt:
             reason = "user_stop"
@@ -1014,8 +1052,20 @@ class Explorer:
             self.log.close()
             self.map.send("session_end", self.clock(), reason=reason)
 
+    def victim_found(self) -> bool:
+        """Whether the exploration ends here because a victim has been found (docs/mission.md): the team is led to it
+        at once instead of after mapping the rest of the room."""
+        if not self.victims:
+            return False
+        victim_id, points = self.victims[0]
+        x, y = np.mean(points, axis=0)
+        self.log.note("explore", f"victim {victim_id} found at ({x:.0f}, {y:.0f}): exploration ends, going home",
+                      victim=victim_id, marker=(x, y))
+        return True
+
     def fly(self) -> tuple[str, str]:
-        """Take off, explore until nothing reachable is left or the battery runs low, and fly back to take-off."""
+        """Take off, explore until a victim is found, the map is complete or the battery runs low, and fly back to
+        take-off."""
         self.map.send("state", self.clock(), mode="exploring", person_distance_cm=-1.0)
         for command in ("command", "streamon", "takeoff"):
             reply = self.drone.send(command)
@@ -1027,7 +1077,12 @@ class Explorer:
         self.log.note("takeoff", f"in the air: {self.state}", state=self.state)
 
         reason = "back_at_start"
+        floor_seen = 0
+        stops_without_new_floor = 0
         while self.stops < MAX_STOPS:
+            # A confirmation photo may have found it on the way here.
+            if self.victim_found():
+                break
             if self.state["battery_pct"] < LOW_BATTERY_PCT:
                 reason = "low_battery"
                 self.log.note("explore", f"battery {self.state['battery_pct']:.0f} % < {LOW_BATTERY_PCT} %: going home",
@@ -1041,17 +1096,31 @@ class Explorer:
             centre, tiles = self.sweep()
             if tiles == 0:
                 centre, _ = self.recover(centre)
+            if self.victim_found():
+                break
             # The three photos just covered these cells within reach and still could not see them.
             unseen = self.grid.unseen_in_view(self.position, centre, self.blind_zone_cm + STEP_LIMIT_CM, self.sweep_half_fov())
             self.grid.give_up(unseen)
             self.log.note("give_up", f"{len(unseen)} cells in reach that the sweep could not see are given up",
                           cells=len(unseen))
+            # Since the last stop's sweep: this sweep and the photos and moves in between.
+            seen = int(np.sum(self.grid.cells == FREE))
+            new_floor, floor_seen = seen - floor_seen, seen
+            stops_without_new_floor = 0 if new_floor >= MIN_NEW_CELLS else stops_without_new_floor + 1
+            self.log.note("progress", f"{new_floor} cells of new floor ({seen} seen); {stops_without_new_floor} of "
+                          f"{STOPS_WITHOUT_NEW_FLOOR} stops in a row without new floor", new_cells=new_floor,
+                          seen_cells=seen, stops_without_new_floor=stops_without_new_floor)
+            if stops_without_new_floor >= STOPS_WITHOUT_NEW_FLOOR:
+                self.log.note("explore", f"map complete: {STOPS_WITHOUT_NEW_FLOOR} stops in a row added no new floor")
+                break
             options = self.candidates(centre)
             if not options:
                 # A dead end: look behind before deciding there is nothing left here.
                 self.log.note("dead_end", "no valid heading ahead: turning round to sweep behind")
                 self.turn(centre + 180 - self.yaw_deg)
                 centre, _ = self.sweep()
+                if self.victim_found():
+                    break
                 options = self.candidates(centre)
             write_image(self.output_dir / f"1_grid_stop{self.stops:02d}.png",
                         self.draw(f"stop {self.stops}", (centre + options[0][0], options[0][1]) if options else None))

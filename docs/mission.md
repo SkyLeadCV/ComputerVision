@@ -1,0 +1,50 @@
+# Mission v1
+
+What the drone does from take-off to landing, decided by the team on 2026-11-30. `explorer.py` and `guide.py`
+follow it; the reasons that end a session are those of `docs/protocol.md`.
+
+## 1. Setting up
+
+- The take-off pad is where the rescue team comes in. **The team waits behind the pad**, so there is nothing behind it
+  to explore, and no victim.
+- The drone takes off facing into the room. That heading is yaw 0 of the map (`docs/protocol.md`), so the team is at
+  yaw 180.
+
+## 2. Exploring
+
+- At each stop the drone sweeps ahead, right and left, and moves on towards floor it has not seen yet
+  (`explorer.py`).
+- **A victim ends the exploration at once**: as soon as a photo finds one (YOLO, `victim_detection.py`), the drone
+  stops exploring and flies home to lead the team to it, without mapping the rest of the room. Its route there only
+  crosses floor seen up to then.
+- Without a victim, **the map is complete** when, for **3 stops in a row**, the photos add less than one 60 cm tile of new floor
+  (36 cells of 10 cm). On 2026-11-30 the whole U was mapped by stop 5, and stops 6-8 in the dead end of the right arm
+  added nothing: the photos there show no whole tile, so they cannot measure the floor.
+- It also ends when no reachable spot faces unseen floor, after 100 stops, or with the battery under 20 %.
+
+## 3. Back at the pad
+
+When exploring ends the drone flies back to the take-off pad over floor it has already seen, **along its own trail**,
+which it has flown without touching anything. It only leaves the trail for a shortcut at least three times shorter,
+and keeps 50 cm from any obstacle it has seen unless there is no other way (`explorer.py`, `route_costs`): on
+2026-11-30 the shortest way home hugged the table block, and two flights home ended in Motor stop with the nose
+tipped 14 and 48 degrees. The route to the victim follows the
+same rules. Then:
+
+| Found a victim? | What the drone does | `reason` |
+|---|---|---|
+| No | Lands on the pad, facing any way. | `back_at_start` |
+| Yes | Turns to **yaw 180**, towards the team, climbs 100 cm to face height and waits for a face (section 4). | see section 4 |
+
+With the battery low it does not guide: it lands on the pad (`low_battery`). With no path home it lands where it is
+(`no_path_home`).
+
+## 4. Guiding
+
+- The drone waits, facing the team, until a rescuer's face is within 130 cm (Viola-Jones, `detect_rescuer.py`), so
+  that its shortest step, 20 cm, keeps them within 150 cm. With no one within reach in about a minute (60 photos) it
+  lands on the pad (`rescuer_lost`).
+- It then flies the route to the first victim found **backwards**, facing the rescuer who follows, and never lets them
+  fall more than 150 cm behind. If they do for about a minute, it lands where it is (`rescuer_lost`).
+- It lands 100 cm before the victim (`at_victim`). With no route to the victim over seen floor, it lands on the pad
+  (`back_at_start`).

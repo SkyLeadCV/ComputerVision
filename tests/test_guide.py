@@ -1,12 +1,13 @@
 import numpy as np
 import pytest
 
+import explorer
 import guide
 from detect_rescuer import Rescuer
-from test_exploration import TAKEOFFS_CM, recorded_messages, synthetic_mission
+from test_exploration import MISSION_TAKEOFFS_CM, recorded_messages, synthetic_mission
 
 
-@pytest.mark.parametrize("takeoff_cm", TAKEOFFS_CM, ids=[f"from_{x}_{y}" for x, y in TAKEOFFS_CM])
+@pytest.mark.parametrize("takeoff_cm", MISSION_TAKEOFFS_CM, ids=[f"from_{x}_{y}" for x, y in MISSION_TAKEOFFS_CM])
 def test_the_rescuer_is_led_to_the_victim_and_never_left_behind(takeoff_cm, camera_matrix, output_dirs, monkeypatch):
     drone, map_link, exploration = synthetic_mission(camera_matrix, monkeypatch, takeoff_cm, guided=True)
     gaps = []
@@ -36,12 +37,60 @@ def test_the_rescuer_is_led_to_the_victim_and_never_left_behind(takeoff_cm, came
     assert messages[-1]["reason"] == "at_victim"
 
 
-def test_without_a_rescuer_the_drone_lands_on_the_way(camera_matrix, output_dirs, monkeypatch):
+def test_back_at_the_pad_it_faces_the_team_before_looking_for_faces(camera_matrix, output_dirs, monkeypatch):
+    drone, map_link, exploration = synthetic_mission(camera_matrix, monkeypatch, guided=True)
+    first_look = []
+    find_rescuer = exploration.guide.find_rescuer
+
+    def look_for_a_face():
+        if not first_look:
+            first_look.append((drone.position.copy(), drone.yaw_deg, drone.height_cm))
+        return find_rescuer()
+
+    return_home = exploration.return_home
+
+    def come_home_facing_sideways():
+        # Coming home from ahead, the drone already faces about 180; arriving sideways shows it turns on purpose.
+        left = return_home()
+        exploration.turn(90.0 - exploration.yaw_deg)
+        return left
+
+    monkeypatch.setattr(exploration.guide, "find_rescuer", look_for_a_face)
+    monkeypatch.setattr(exploration, "return_home", come_home_facing_sideways)
+    assert exploration.run("test").startswith("at_victim")
+
+    (position, yaw, height), = first_look
+    assert np.linalg.norm(position) < explorer.MIN_FORWARD_CM
+    # Opposite to the take-off heading, where the team waits (docs/mission.md), and at face height.
+    assert abs(explorer.wrap_deg(yaw)) == pytest.approx(guide.TEAM_HEADING_DEG, abs=1)
+    assert height == explorer.SYNTHETIC_HEIGHT_CM + guide.CLIMB_CM
+
+
+def test_without_a_victim_it_lands_where_it_took_off(camera_matrix, output_dirs, monkeypatch):
+    monkeypatch.setattr(explorer, "CLASSROOM_VICTIMS", [])
+    drone, map_link, exploration = synthetic_mission(camera_matrix, monkeypatch, guided=True)
+    commands = []
+
+    def send(command, timeout_s=None):
+        commands.append(command)
+        return explorer.SyntheticDrone._send(drone, command, timeout_s)
+
+    monkeypatch.setattr(drone, "_send", send)
+    assert exploration.run("test").startswith("back_at_start")
+    assert not exploration.victims
+    assert commands[-1] == "land" and not any(command.startswith("up") for command in commands)
+    assert np.linalg.norm(drone.position) < explorer.MIN_FORWARD_CM
+    assert drone.height_cm == 0
+
+
+def test_without_a_rescuer_the_drone_lands_at_take_off(camera_matrix, output_dirs, monkeypatch):
     drone, map_link, exploration = synthetic_mission(camera_matrix, monkeypatch, guided=True)
     monkeypatch.setattr(exploration.guide, "find_rescuer", lambda: None)
 
     assert exploration.run("test").startswith("rescuer_lost")
     assert drone.height_cm == 0
+    # No face ever came while it faced the team, so it never set off.
+    assert np.linalg.norm(drone.position) < explorer.MIN_FORWARD_CM
     assert recorded_messages(map_link)[-1]["reason"] == "rescuer_lost"
 
 
