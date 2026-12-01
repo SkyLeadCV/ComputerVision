@@ -1046,6 +1046,8 @@ class Explorer:
             reason = "user_stop"
             raise
         except Exception as error:
+            # Also when the flight itself went well and the guiding failed: the session did not end as fly() said.
+            reason = "error"
             self.log.note("crash", f"{type(error).__name__}: {error}", error=repr(error), traceback=traceback.format_exc())
             raise
         finally:
