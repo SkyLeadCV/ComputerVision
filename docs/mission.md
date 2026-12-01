@@ -24,7 +24,12 @@ follow it; the reasons that end a session are those of `docs/protocol.md`.
 
 ## 3. Back at the pad
 
-When exploring ends the drone flies back to the take-off pad over floor it has already seen. Then:
+When exploring ends the drone flies back to the take-off pad over floor it has already seen, **along its own trail**,
+which it has flown without touching anything. It only leaves the trail for a shortcut at least three times shorter,
+and keeps 50 cm from any obstacle it has seen unless there is no other way (`explorer.py`, `route_costs`): on
+2026-11-30 the shortest way home hugged the table block, and two flights home ended in Motor stop with the nose
+tipped 14 and 48 degrees. The route to the victim follows the
+same rules. Then:
 
 | Found a victim? | What the drone does | `reason` |
 |---|---|---|

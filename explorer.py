@@ -74,9 +74,9 @@ MAX_CONFIRMATIONS = 3
 REVISIT_CM = 60.0
 FRONTIER_HEADINGS_DEG = range(0, 360, 45)
 # The routes back, home and to the victim, keep to the trail, which the drone has flown without touching anything.
-# The shortest route hugs the edge of the safe area, only 24 cm from what the photos saw, and on 30-11 two flights
-# home ended against the table block they cut past. A cell off the trail costs this much more, so the route only
-# leaves the trail for a shortcut at least this many times shorter.
+# The shortest route hugs the edge of the safe area, only 24 cm from what the photos saw: on 30-11 two flights home
+# cut past the table block and ended in Motor stop with the nose tipped 14 and 48 degrees. A cell off the trail costs
+# this much more, so the route only leaves the trail for a shortcut at least this many times shorter.
 OFF_TRAIL_COST = 3.0
 # Off the trail, closer than this to a seen obstacle is avoided unless there is no other way: the photos see where
 # things meet the floor, and a table top reaches out past its legs at about the flight height.
