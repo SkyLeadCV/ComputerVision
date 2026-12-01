@@ -9,8 +9,6 @@ Everything the drone sees is measured with **classical computer vision**: colour
 Hough lines, vanishing points, homographies, connected components and Viola-Jones. The only learned model is the YOLO
 person detector used to spot the victim.
 
-Final project of *Visión por Ordenador I* (Universidad Pontificia Comillas, ICAI), 2026/27.
-
 ![The map of the best flight, carved in Unity](docs/images/map_top.png)
 
 ## Contents
@@ -32,7 +30,7 @@ Final project of *Visión por Ordenador I* (Universidad Pontificia Comillas, ICA
 - [Installation](#installation)
 - [Running it](#running-it)
 - [Tests](#tests)
-- [Project requirements](#project-requirements)
+- [Techniques used](#techniques-used)
 - [Limitations and future work](#limitations-and-future-work)
 - [Authors](#authors)
 
@@ -420,21 +418,7 @@ the guiding, the victim and rescuer detectors and the security block, with synth
 classroom. It runs on every pull request with GitHub Actions. The 60-frame regression of the vision pipeline is
 skipped unless the test video's outputs are present.
 
-## Project requirements
-
-| Requirement | Where |
-|---|---|
-| Camera as input | Tello front camera, `drone_interface.py` |
-| Offline calibration, with RMS | `camera_calibration.py`, [section 1](#1-camera-calibration) |
-| Pattern detection | `security_check.py`: circles, bars and crosses on printed cards |
-| Sequence decoder (up to 4, reset) | `SequenceDecoder` in `security_check.py` |
-| Tracker after the right code | `tracker.py`: Viola-Jones and a Kalman filter, [section 7](#7-live-video-and-the-face-tracker) |
-| Real-time video output with FPS | `LiveView` in `tracker.py`, recorded to `flights/<session>/live.mp4` |
-| Proposed system | Exploration, victim search and guiding (`explorer.py`, `guide.py`) |
-| Image transformation sequence | Step images of every pipeline script, [section 3](#3-seeing-free-floor) |
-| Extensions | Live 3D map and drone simulator in Unity |
-
-### Techniques used
+## Techniques used
 
 | Technique | Where |
 |---|---|
@@ -461,8 +445,6 @@ skipped unless the test video's outputs are present.
   floor mask can climb up a wall seen far away. Rays are trusted only up to 2 m past the blind zone.
 - **Position by dead reckoning.** The drone's position is the sum of the commands it flew. The Tello holds its
   position well, but the error grows over a long flight; the tile joints could correct the heading.
-- **Deep learning.** YOLO is the only learned model; a person detector with HOG or a classical cascade would keep the
-  whole system classical.
 
 ## Authors
 
