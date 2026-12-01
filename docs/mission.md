@@ -10,7 +10,20 @@ follow it; the reasons that end a session are those of `docs/protocol.md`.
 - The drone takes off facing into the room. That heading is yaw 0 of the map (`docs/protocol.md`), so the team is at
   yaw 180.
 
-## 2. Exploring
+## 2. Security check
+
+With `explorer.py --security`, right after take-off the drone turns to yaw 180, towards the team, and reads the
+cards they hold up (`security_check.py`): A4 cards with a black frame, S as three dots and O as three dashes (Morse),
+OK as one big dot and RESET as a cross. The code is **S, O, S, OK**.
+
+- Each card counts after 3 photos in a row show it, and only if the camera saw no card before it, so S, O, S counts
+  two S. RESET forgets what was shown, and so do 30 photos without a new card.
+- With the four cards in, a right code turns the drone back to yaw 0 and the exploration starts; a wrong one is
+  forgotten and the team can start again. After 3 wrong codes, or about 2 minutes (120 photos) without the right one,
+  the drone lands on the pad (`access_denied`).
+- Hold the card at chest height, 1 to 2.5 m from the drone: from 3 m the dashes are too thin to read.
+
+## 3. Exploring
 
 - At each stop the drone sweeps ahead, right and left, and moves on towards floor it has not seen yet
   (`explorer.py`).
@@ -22,7 +35,7 @@ follow it; the reasons that end a session are those of `docs/protocol.md`.
   added nothing: the photos there show no whole tile, so they cannot measure the floor.
 - It also ends when no reachable spot faces unseen floor, after 100 stops, or with the battery under 20 %.
 
-## 3. Back at the pad
+## 4. Back at the pad
 
 When exploring ends the drone flies back to the take-off pad over floor it has already seen, **along its own trail**,
 which it has flown without touching anything. It only leaves the trail for a shortcut at least three times shorter,
@@ -34,12 +47,12 @@ same rules. Then:
 | Found a victim? | What the drone does | `reason` |
 |---|---|---|
 | No | Lands on the pad, facing any way. | `back_at_start` |
-| Yes | Turns to **yaw 180**, towards the team, climbs 100 cm to face height and waits for a face (section 4). | see section 4 |
+| Yes | Turns to **yaw 180**, towards the team, climbs 100 cm to face height and waits for a face (section 5). | see section 5 |
 
 With the battery low it does not guide: it lands on the pad (`low_battery`). With no path home it lands where it is
 (`no_path_home`).
 
-## 4. Guiding
+## 5. Guiding
 
 - The drone waits, facing the team, until a rescuer's face is within 130 cm (Viola-Jones, `detect_rescuer.py`), so
   that its shortest step, 20 cm, keeps them within 150 cm. With no one within reach in about a minute (60 photos) it
