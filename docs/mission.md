@@ -18,9 +18,9 @@ OK as one big dot and RESET as a cross. The code is **S, O, S, OK**.
 
 - Each card counts after 3 photos in a row show it, and only if the camera saw no card before it, so S, O, S counts
   two S. RESET forgets what was shown, and so do 30 photos without a new card.
-- With the four cards in, a right code turns the drone back to yaw 0 and the exploration starts; a wrong one is
-  forgotten and the team can start again. After 3 wrong codes, or about 2 minutes (120 photos) without the right one,
-  the drone lands on the pad (`access_denied`).
+- With the four cards in, the right code turns the drone back to yaw 0 and the exploration starts. **A wrong code
+  lands the drone on the pad at once** (`access_denied`), and so do about 2 minutes (120 photos) without the right
+  one. RESET is how the team takes back a card shown by mistake, before the fourth.
 - Hold the card at chest height, 1 to 2.5 m from the drone: from 3 m the dashes are too thin to read.
 
 ## 3. Exploring

@@ -134,9 +134,10 @@ def test_the_mission_starts_after_the_right_code(camera_matrix, output_dirs, mon
     assert observations and observations[0]["pose"]["yaw_deg"] == 0.0
 
 
-def test_three_wrong_codes_land_the_drone(camera_matrix, output_dirs, monkeypatch):
+def test_a_wrong_code_lands_the_drone(camera_matrix, output_dirs, monkeypatch):
     drone, map_link, exploration = synthetic_mission(camera_matrix, monkeypatch)
-    take_photo, _ = shown_cards(drone, code(*[O, S, O, OK] * sc.MAX_ATTEMPTS))
+    # The right code shown afterwards no longer counts: the drone is already landing.
+    take_photo, _ = shown_cards(drone, code(O, S, O, OK, S, O, S, OK))
     exploration.gate = SecurityGate(take_photo)
     assert exploration.run("test").startswith("access_denied")
 
@@ -145,4 +146,4 @@ def test_three_wrong_codes_land_the_drone(camera_matrix, output_dirs, monkeypatc
     assert not any(m["type"] == "observation" for m in messages)
     assert messages[-1]["reason"] == "access_denied"
     lines = (output_dirs / "flights" / "test" / "decisions.jsonl").read_text(encoding="utf-8").splitlines()
-    assert sum(json.loads(line).get("status") == "blocked" for line in lines) == sc.MAX_ATTEMPTS
+    assert sum(json.loads(line).get("status") == "blocked" for line in lines) == 1

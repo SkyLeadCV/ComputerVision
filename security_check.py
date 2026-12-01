@@ -78,9 +78,9 @@ STABLE_PHOTOS = 3
 GAP_PHOTOS = 1
 # What has been shown is forgotten after this many photos without a new card, about half a minute on the drone.
 FORGET_PHOTOS = 30
-# On the drone: photos before giving up, about two minutes, and wrong codes allowed before landing.
+# On the drone: photos before giving up and landing, about two minutes. A wrong code lands it at once: only the
+# right one lets the mission go on.
 MAX_PHOTOS = 120
-MAX_ATTEMPTS = 3
 # The webcam gives about 30 frames a second, the drone about one photo; feeding the decoder at a pace close to the
 # drone's keeps the photo counts above meaningful in both.
 WEBCAM_DECODE_S = 0.3
@@ -299,7 +299,6 @@ class SecurityGate:
         explorer.turn(TEAM_HEADING_DEG - explorer.yaw_deg)
         explorer.log.note("security", f"facing the team at yaw {explorer.yaw_deg:.0f}: waiting for the cards",
                           yaw_deg=explorer.yaw_deg)
-        wrong = 0
         for photo_number in range(1, MAX_PHOTOS + 1):
             photo = self.take_photo()
             reading = read_card(photo)
@@ -313,10 +312,8 @@ class SecurityGate:
                 explorer.turn(-explorer.yaw_deg)
                 return True
             if status == "blocked":
-                wrong += 1
-                if wrong >= MAX_ATTEMPTS:
-                    explorer.log.note("security", f"{MAX_ATTEMPTS} wrong codes: access denied")
-                    return False
+                explorer.log.note("security", "wrong code: access denied")
+                return False
             # The Tello lands by itself after 15 s without a command; this one only answers ok.
             explorer.drone.send("command")
         explorer.log.note("security", f"no right code in {MAX_PHOTOS} photos: access denied")
