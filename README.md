@@ -31,7 +31,7 @@ Final project of *Visión por Ordenador I* (Universidad Pontificia Comillas, ICA
 - [Installation](#installation)
 - [Running it](#running-it)
 - [Tests](#tests)
-- [Course requirements](#course-requirements)
+- [Project requirements](#project-requirements)
 - [Limitations and future work](#limitations-and-future-work)
 - [Authors](#authors)
 
@@ -99,13 +99,7 @@ flowchart LR
 
 ## How it works
 
-Each step relies on a technique from the course (*Visión por Ordenador I*). The theme where it is explained is given
-in brackets: Theme 2 is image acquisition, Theme 3 image processing, Theme 4 feature extraction and Theme 5 motion
-and tracking.
-
 ### 1. Camera calibration
-
-*Theme 2: pinhole model, intrinsic parameters, radial and tangential distortion, Zhang's calibration.*
 
 The Tello's camera follows the pinhole model: a point in the room is projected onto the image through the intrinsic
 matrix **K** (focal lengths and principal point), and the lens bends the image a little (distortion). Both are
@@ -128,8 +122,6 @@ photo is undistorted with these parameters before any measurement.
 <img src="docs/images/calibration.jpg" width="480" alt="Chessboard corners found in a calibration photo">
 
 ### 2. Security block: the SOS code
-
-*Theme 3: point operators (thresholding), Gaussian filter, morphological operators. Theme 5: connected components.*
 
 The team unlocks the mission by showing **S, O, S, OK** in Morse code on printed cards: three dots, three dashes, three
 dots and one big dot. A thick black frame separates each card from whatever is behind it.
@@ -166,29 +158,29 @@ how far it can fly in every direction.
 
 ![The vision pipeline on a photo of the best flight](docs/images/vision_pipeline.jpg)
 
-1. **Floor mask** (`segment_floor.py`, `apply_morphology.py`). *Theme 2: HSV colour space. Theme 3: thresholding,
-   opening and closing.* HSV separates colour (hue) from brightness, so a threshold on the floor's hue holds under
-   different light. An opening removes small false spots and a closing fills small gaps, such as thin table legs.
-2. **Tile joints** (`detect_edges.py`). *Theme 3: Canny.* Canny smooths with a Gaussian, computes the gradient with
-   Sobel, thins the edges with non-maximum suppression and keeps them with a double threshold and hysteresis. Only
-   the edges inside the floor mask, shrunk by an erosion, are kept: they are the joints between tiles, not the edges
-   of the furniture standing on the floor.
-3. **Straight joints** (`detect_lines.py`). *Theme 4: Hough transform.* Every edge pixel votes in an accumulator in
+1. **Floor mask** (`segment_floor.py`, `apply_morphology.py`). HSV separates colour (hue) from brightness, so a
+   threshold on the floor's hue holds under different light. An opening removes small false spots and a closing fills
+   small gaps, such as thin table legs.
+2. **Tile joints** (`detect_edges.py`). Canny smooths with a Gaussian, computes the gradient with Sobel, thins the
+   edges with non-maximum suppression and keeps them with a double threshold and hysteresis. Only the edges inside
+   the floor mask, shrunk by an erosion, are kept: they are the joints between tiles, not the edges of the furniture
+   standing on the floor.
+3. **Straight joints** (`detect_lines.py`). With the Hough transform, every edge pixel votes in an accumulator in
    polar form (ρ, θ) for all the lines through it; the maxima are the joints. The probabilistic version returns
    segments.
-4. **Two families of joints** (`group_lines.py`). *Theme 2: vanishing points. Theme 4: RANSAC.* Parallel lines on the
-   floor meet in the image at a vanishing point. The joints run in two perpendicular directions, so they form two
-   families, each with its vanishing point. Each point is found by consensus, the idea behind RANSAC: every pair of
-   segments proposes a point (where they cross), and the point most segments agree with wins. With a few dozen
-   segments every pair can be tried, so no random sampling is needed.
+4. **Two families of joints** (`group_lines.py`). Parallel lines on the floor meet in the image at a vanishing point.
+   The joints run in two perpendicular directions, so they form two families, each with its vanishing point. Each
+   point is found by consensus, the idea behind RANSAC: every pair of segments proposes a point (where they cross),
+   and the point most segments agree with wins. With a few dozen segments every pair can be tried, so no random
+   sampling is needed.
 5. **Reference tile** (`detect_corners.py`). The joints of both families are intersected, and a tile is accepted if
    its sides lie on real edges and, seen from above, it is square.
-6. **Floor plane** (`rectify_floor.py`, `measure_distances.py`). *Theme 4: homography.* The two vanishing points,
-   through K⁻¹, give the directions of the floor's axes; the tile's 60 cm side gives the camera's height. Together
-   they define the **homography** that takes every floor pixel to centimetres on the floor, and the top view.
+6. **Floor plane** (`rectify_floor.py`, `measure_distances.py`). The two vanishing points, through K⁻¹, give the
+   directions of the floor's axes; the tile's 60 cm side gives the camera's height. Together they define the
+   **homography** that takes every floor pixel to centimetres on the floor, and the top view.
 7. **Free space** (`find_free_space.py`). From the point under the camera, a ray every 0.5° walks along the floor
    until the mask ends: that is where an obstacle starts. The free area is then shrunk by the drone's radius plus a
-   15 cm margin (an erosion, *Theme 3*), and the length of each ray in it is how far the drone may fly that way.
+   15 cm margin (an erosion), and the length of each ray in it is how far the drone may fly that way.
 8. **In flight** (`free_space_fast.py`): the same chain, in memory, in about 70 ms per photo.
 
 The camera cannot see the floor right under it (the **blind zone**, about 1.3 m). It is taken as free only when the
@@ -241,8 +233,6 @@ the system. A person whose box stays lower than 1 m is lying on the floor. The b
 floor with the same homography, so the victim is marked on the map in centimetres.
 
 ### 6. Back home and guiding the rescuer
-
-*Theme 4: Viola-Jones. Theme 2: pinhole model.*
 
 - **Way home**: A\* over the grid, where the cells of the drone's own trail are the cheapest and the cells near seen
   obstacles the most expensive, so the drone goes back over floor it has already flown safely.
@@ -401,7 +391,7 @@ the guiding, the victim and rescuer detectors and the security block, with synth
 classroom. It runs on every pull request with GitHub Actions. The 60-frame regression of the vision pipeline is
 skipped unless the test video's outputs are present.
 
-## Course requirements
+## Project requirements
 
 | Requirement | Where |
 |---|---|
@@ -413,22 +403,22 @@ skipped unless the test video's outputs are present.
 | Image transformation sequence | Step images of every pipeline script, [section 3](#3-seeing-free-floor) |
 | Extensions | Live 3D map and drone simulator in Unity |
 
-### Course techniques used
+### Techniques used
 
-| Technique | Theme | Where |
-|---|---|---|
-| Pinhole model, intrinsics, distortion, Zhang's calibration, reprojection error | 2 | `camera_calibration.py`, `detect_rescuer.py` |
-| Vanishing points | 2 | `group_lines.py`, `rectify_floor.py` |
-| HSV colour space | 2 | `segment_floor.py` |
-| Thresholding (point operators) | 3 | `segment_floor.py`, `security_check.py` |
-| Gaussian filter | 3 | `detect_edges.py`, `security_check.py` |
-| Opening, closing, erosion | 3 | `apply_morphology.py`, `find_free_space.py`, `security_check.py` |
-| Canny edge detector | 3 | `detect_edges.py` |
-| Hough transform (probabilistic) | 4 | `detect_lines.py` |
-| Consensus (RANSAC idea) | 4 | `group_lines.py` |
-| Homography | 4 | `rectify_floor.py`, `free_space_fast.py`, `victim_detection.py` |
-| Viola-Jones (Haar, integral image, AdaBoost, cascade) | 4 | `detect_rescuer.py` |
-| Connected components | 5 | `security_check.py`, `find_free_space.py` |
+| Technique | Where |
+|---|---|
+| Pinhole model, intrinsics, distortion, Zhang's calibration, reprojection error | `camera_calibration.py`, `detect_rescuer.py` |
+| Vanishing points | `group_lines.py`, `rectify_floor.py` |
+| HSV colour space | `segment_floor.py` |
+| Thresholding (point operators) | `segment_floor.py`, `security_check.py` |
+| Gaussian filter | `detect_edges.py`, `security_check.py` |
+| Opening, closing, erosion | `apply_morphology.py`, `find_free_space.py`, `security_check.py` |
+| Canny edge detector | `detect_edges.py` |
+| Hough transform (probabilistic) | `detect_lines.py` |
+| Consensus (RANSAC idea) | `group_lines.py` |
+| Homography | `rectify_floor.py`, `free_space_fast.py`, `victim_detection.py` |
+| Viola-Jones (Haar, integral image, AdaBoost, cascade) | `detect_rescuer.py` |
+| Connected components | `security_check.py`, `find_free_space.py` |
 
 ## Limitations and future work
 
