@@ -33,6 +33,7 @@ from find_free_space import (
 )
 from free_space_fast import FreeSpace, analyze_frame
 from guide import CLIMB_CM, Guide, land
+from security_check import SecurityGate
 from image_io import write_image
 from victim_detection import Victim, VictimDetector
 
@@ -643,9 +644,9 @@ class Explorer:
     """The EXPLORING phase: stops, grid, choice of the next move, and the flight back to take-off."""
 
     def __init__(self, drone: DroneInterface, see, clock, fov: dict[str, float], map_link: MapLink, room: np.ndarray | None,
-                 guide: Guide | None = None) -> None:
+                 guide: Guide | None = None, gate: SecurityGate | None = None) -> None:
         self.drone, self.see, self.clock, self.fov, self.map = drone, see, clock, fov, map_link
-        self.room, self.guide = room, guide
+        self.room, self.guide, self.gate = room, guide, gate
         self.grid = Grid()
         self.position = np.zeros(2)
         self.yaw_deg = 0.0
@@ -1075,6 +1076,10 @@ class Explorer:
         self.takeoff_yaw_deg = self.drone.get_state()["yaw_deg"]
         self.read_state()
         self.log.note("takeoff", f"in the air: {self.state}", state=self.state)
+        if self.gate is not None and not self.gate.run(self):
+            self.log.note("land", "access denied: landing at take-off")
+            land(self)
+            return "access_denied", "wrong card code"
 
         reason = "back_at_start"
         floor_seen = 0
@@ -1148,7 +1153,11 @@ def main() -> None:
     target.add_argument("--sim", metavar="HOST", help="the Unity simulator's address")
     target.add_argument("--tello", action="store_true", help="the real drone, over its own wifi")
     parser.add_argument("--map", metavar="HOST", help="Unity map's address; without it the flight is only recorded")
+    parser.add_argument("--security", action="store_true",
+                        help="after take-off, read the team's cards and only explore with the right code (security_check.py)")
     args = parser.parse_args()
+    if args.security and args.synthetic:
+        parser.error("--security needs a camera: the synthetic drone takes no photos")
 
     with np.load(CALIBRATION_FILE) as calibration:
         camera_matrix = calibration["camera_matrix"]
@@ -1166,9 +1175,10 @@ def main() -> None:
         eyes = Eyes(camera_matrix, VictimDetector(camera_matrix))
         see = lambda: eyes.look(drone.take_photo())
         guide = Guide(lambda: find_rescuer(drone.take_photo(), camera_matrix), camera_matrix)
+    gate = SecurityGate(drone.take_photo) if args.security else None
 
     map_link = MapLink(session, args.map)
-    explorer = Explorer(drone, see, clock, camera_fov(camera_matrix), map_link, room, guide)
+    explorer = Explorer(drone, see, clock, camera_fov(camera_matrix), map_link, room, guide, gate)
     try:
         result = explorer.run(session)
     finally:
