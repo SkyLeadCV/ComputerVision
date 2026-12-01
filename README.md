@@ -21,6 +21,7 @@ Final project of *Visión por Ordenador I* (Universidad Pontificia Comillas, ICA
   - [1. Camera calibration](#1-camera-calibration)
   - [2. Security block: the SOS code](#2-security-block-the-sos-code)
   - [3. Seeing free floor](#3-seeing-free-floor)
+  - [Pockets: convex hulls and their common tangent](#pockets-convex-hulls-and-their-common-tangent)
   - [4. Exploring](#4-exploring)
   - [5. Finding the victim](#5-finding-the-victim)
   - [6. Back home and guiding the rescuer](#6-back-home-and-guiding-the-rescuer)
@@ -98,39 +99,59 @@ flowchart LR
 
 ## How it works
 
+Each step relies on a technique from the course (*Visión por Ordenador I*). The theme where it is explained is given
+in brackets: Theme 2 is image acquisition, Theme 3 image processing, Theme 4 feature extraction and Theme 5 motion
+and tracking.
+
 ### 1. Camera calibration
 
-The Tello's camera is calibrated offline from 29 photos of a chessboard (`camera_calibration.py`, Zhang's method in
-OpenCV). Every photo is undistorted before any measurement.
+*Theme 2: pinhole model, intrinsic parameters, radial and tangential distortion, Zhang's calibration.*
+
+The Tello's camera follows the pinhole model: a point in the room is projected onto the image through the intrinsic
+matrix **K** (focal lengths and principal point), and the lens bends the image a little (distortion). Both are
+estimated offline with Zhang's method (`camera_calibration.py`):
+
+1. 29 photos of a chessboard (6 × 4 inner corners, 30 mm squares) from different positions.
+2. The corners are found in every photo.
+3. A closed-form estimate of the parameters, refined together with the distortion by non-linear least squares.
 
 | Parameter | Value |
 |---|---|
 | Focal lengths fx, fy | 931.5 px, 924.5 px |
 | Principal point cx, cy | 441.9 px, 344.2 px |
 | Distortion k1, k2, p1, p2, k3 | −0.011, 0.119, −0.009, −0.012, −0.163 |
-| **RMS reprojection error** | **0.56 px** |
+| **Reprojection error (RMS)** | **0.56 px** |
+
+The reprojection error is the distance between where each corner was detected and where the model puts it. Every
+photo is undistorted with these parameters before any measurement.
 
 <img src="docs/images/calibration.jpg" width="480" alt="Chessboard corners found in a calibration photo">
 
 ### 2. Security block: the SOS code
 
-The team unlocks the mission by showing **S, O, S, OK** in Morse code on printed cards. A black frame isolates
-each card from whatever is behind it.
+*Theme 3: point operators (thresholding), Gaussian filter, morphological operators. Theme 5: connected components.*
+
+The team unlocks the mission by showing **S, O, S, OK** in Morse code on printed cards: three dots, three dashes, three
+dots and one big dot. A thick black frame separates each card from whatever is behind it.
 
 <img src="docs/images/security_cards.png" alt="The four cards of the code: S, O, S and OK">
 
-**Pattern detection** (`security_check.py`), all from point operators, morphology and connected components:
+**Pattern detection** (`security_check.py`):
 
-1. Grey levels and Gaussian smoothing.
-2. Threshold relative to the photo's 95th percentile: the paper is the brightest thing in view, whatever the lighting.
-3. Opening, then connected components: a card is a bright region shaped like a rectangle.
-4. Its shapes are the dark **holes** inside it. Each is classified by its smallest enclosing rectangle, which turns
-   with the shape: a **circle** fills π/4 of it, a **bar** is elongated and fills it, a **cross** fills under half.
+1. **Grey levels and a Gaussian filter**, so camera noise does not break the shapes into specks.
+2. **Thresholding** (a point operator): a pixel is paper if it is brighter than a fraction of the photo's 95th
+   percentile. A percentile instead of the maximum, so one lamp in view does not change the threshold.
+3. **Opening**, to cut thin bright bridges, and **connected components**: the card is a bright region shaped like a
+   rectangle.
+4. The shapes are the **dark holes** inside the card. Each one is classified by its smallest enclosing rectangle:
+   a **circle** fills π/4 ≈ 0.79 of it, a **bar** is long and fills it almost entirely, a **cross** fills less than
+   half of it.
 5. Three circles in a row are **S**, three bars are **O**, one circle is **OK** and a cross is **RESET**.
 
-**Decoding**: a card counts after three photos in a row show it, and only if no card was seen just before, so that
-S, O, S counts two S. The decoder remembers up to four cards and judges the code only when it has all four. RESET,
-or half a minute without a new card, forgets what was shown.
+**Decoding the sequence**: a card counts once three photos in a row show it, and only if no card was in view just
+before, so S, O, S counts two S. The decoder memorises up to four cards and only judges the code when it has all
+four: the right code starts the mission, any other lands the drone. RESET, or half a minute without a new card,
+forgets the sequence.
 
 <img src="docs/images/security_detection.jpg" width="480" alt="An O card read, with the code S O so far">
 
@@ -139,34 +160,70 @@ angle: all four cards were read every time, and no photo without a card was read
 
 ### 3. Seeing free floor
 
-The classroom floor is made of 60 cm tiles. One whole tile seen in a photo gives the scale of the floor, the camera's
-height and its tilt, so every pixel of floor can be placed on the floor in centimetres. From a single photo the drone
-knows how far it can fly in every direction.
+The classroom floor is made of 60 cm square tiles. One whole tile in a photo gives the scale of the floor and the
+height of the camera, so every floor pixel can be placed on the floor in centimetres. From one photo the drone knows
+how far it can fly in every direction.
 
 ![The vision pipeline on a photo of the best flight](docs/images/vision_pipeline.jpg)
 
-| Step | Script | Technique |
-|---|---|---|
-| Floor mask | `segment_floor.py`, `apply_morphology.py` | HSV threshold, opening and closing; marks on the floor that only miss the hue are filled back as floor |
-| Tile joints | `detect_edges.py` | Canny inside the eroded floor mask |
-| Straight joints | `detect_lines.py` | Probabilistic Hough transform |
-| Two joint families | `group_lines.py` | Vanishing points found by consensus (RANSAC-like) |
-| Reference tile | `detect_corners.py` | Intersections of both families, checked against the edges and the 60 cm size |
-| Floor plane | `rectify_floor.py`, `measure_distances.py` | Vanishing points and K⁻¹ give the floor's axes; the tile fixes the camera height; homography image → floor |
-| Free space | `find_free_space.py` | A ray every 0.5° until the floor ends; pockets closed with common tangents; eroded by the drone's radius plus 15 cm |
-| In flight | `free_space_fast.py` | The same chain in memory, about 70 ms per photo |
+1. **Floor mask** (`segment_floor.py`, `apply_morphology.py`). *Theme 2: HSV colour space. Theme 3: thresholding,
+   opening and closing.* HSV separates colour (hue) from brightness, so a threshold on the floor's hue holds under
+   different light. An opening removes small false spots and a closing fills small gaps, such as thin table legs.
+2. **Tile joints** (`detect_edges.py`). *Theme 3: Canny.* Canny smooths with a Gaussian, computes the gradient with
+   Sobel, thins the edges with non-maximum suppression and keeps them with a double threshold and hysteresis. Only
+   the edges inside the floor mask, shrunk by an erosion, are kept: they are the joints between tiles, not the edges
+   of the furniture standing on the floor.
+3. **Straight joints** (`detect_lines.py`). *Theme 4: Hough transform.* Every edge pixel votes in an accumulator in
+   polar form (ρ, θ) for all the lines through it; the maxima are the joints. The probabilistic version returns
+   segments.
+4. **Two families of joints** (`group_lines.py`). *Theme 2: vanishing points. Theme 4: RANSAC.* Parallel lines on the
+   floor meet in the image at a vanishing point. The joints run in two perpendicular directions, so they form two
+   families, each with its vanishing point. Each point is found by consensus, the idea behind RANSAC: every pair of
+   segments proposes a point (where they cross), and the point most segments agree with wins. With a few dozen
+   segments every pair can be tried, so no random sampling is needed.
+5. **Reference tile** (`detect_corners.py`). The joints of both families are intersected, and a tile is accepted if
+   its sides lie on real edges and, seen from above, it is square.
+6. **Floor plane** (`rectify_floor.py`, `measure_distances.py`). *Theme 4: homography.* The two vanishing points,
+   through K⁻¹, give the directions of the floor's axes; the tile's 60 cm side gives the camera's height. Together
+   they define the **homography** that takes every floor pixel to centimetres on the floor, and the top view.
+7. **Free space** (`find_free_space.py`). From the point under the camera, a ray every 0.5° walks along the floor
+   until the mask ends: that is where an obstacle starts. The free area is then shrunk by the drone's radius plus a
+   15 cm margin (an erosion, *Theme 3*), and the length of each ray in it is how far the drone may fly that way.
+8. **In flight** (`free_space_fast.py`): the same chain, in memory, in about 70 ms per photo.
 
 The camera cannot see the floor right under it (the **blind zone**, about 1.3 m). It is taken as free only when the
 photo sees floor at its far edge: anything that could hit the drone in between would hide that floor.
+
+#### Pockets: convex hulls and their common tangent
+
+The lower half of the classroom walls is almost the colour of the floor. Where a wall shows between two pieces of
+furniture, the floor mask climbs up it, and the rays in that gap travel far without meeting an obstacle, as if there
+were a corridor. That gap is a **pocket**, and the drone must not fly into it.
+
+![A pocket closed by the common tangent of two convex hulls](docs/images/pockets.jpg)
+
+1. **Find the pocket**: along the sweep, a sudden jump of more than 30 cm away from the camera followed by a jump back
+   marks its two edges, its **mouth**. It is closed only if most rays inside it never met an obstacle.
+2. **Point clouds**: on each side of the mouth, the points where rays met the obstacle within 50 cm of it.
+3. **Convex hull** of each cloud: the smallest convex polygon that contains all its points.
+4. **Common tangent**: a line that touches both hulls and leaves them on the same side, the side away from the
+   camera. Starting from the two vertices next to the mouth, each end of the line moves to the neighbouring vertex
+   of its hull while that vertex lies between the line and the camera. When neither end can move, the line is
+   tangent to both hulls.
+5. **Lid**: every ray between its two ends is cut at the tangent, so the pocket counts as blocked.
+
+Hulls, and not single points, are used because the edge of a piece of furniture is not a single point: a line
+between the two nearest points could cross the furniture itself. A tangent to both hulls stays in front of both
+obstacles, which is the real way the floor is closed.
 
 ### 4. Exploring
 
 `explorer.py` keeps a 2D grid of 10 cm cells: **unknown** until a photo proves it free, **free**, or **obstacle**.
 
-- At each stop: three photos, the grid updated, and every heading within ±80° checked for how far it stays inside
-  the safe area. The drone prefers a step to its right when one is clear, then ahead, then left, always towards
-  unseen floor, and confirms the move with a fresh photo before flying it.
-- When no heading is worth it, it flies with A* to the nearest spot that still faces unseen floor.
+- At each stop: three photos (ahead, right and left), the grid updated, and every heading within ±80° checked for how
+  far it stays inside the safe area. The drone prefers a step to its right when one is clear, then ahead, then left,
+  always towards unseen floor, and confirms the move with a new photo before flying it.
+- When no heading is worth it, it flies with **A\*** to the nearest spot that still faces unseen floor.
 - The map is complete after three stops in a row that add less than one tile of new floor.
 
 ![The explorer's grid during the best flight](docs/images/explorer_grid.png)
@@ -179,31 +236,34 @@ command to the same folder, so any flight can be studied afterwards.
 
 ### 5. Finding the victim
 
-Each photo also goes through **YOLO11s** (`victim_detection.py`). A detected person whose box is lower than 1 m is
-lying on the floor; the bottom of the box is placed on the floor with the same homography, so the victim lands on
-the map in centimetres.
+Each photo also goes through the **YOLO11s** person detector (`victim_detection.py`), the one deep learning model of
+the system. A person whose box stays lower than 1 m is lying on the floor. The bottom of the box is placed on the
+floor with the same homography, so the victim is marked on the map in centimetres.
 
 ### 6. Back home and guiding the rescuer
 
-- **Way home**: A* over the grid, where cells on the drone's own trail are cheapest and cells near seen obstacles the
-  most expensive, so the drone retraces the floor it has already flown safely.
+*Theme 4: Viola-Jones. Theme 2: pinhole model.*
+
+- **Way home**: A\* over the grid, where the cells of the drone's own trail are the cheapest and the cells near seen
+  obstacles the most expensive, so the drone goes back over floor it has already flown safely.
 - **Guiding** (`guide.py`): at the pad the drone turns to face the team, climbs 1 m and looks for a frontal face with
-  **Viola-Jones** (`detect_rescuer.py`). The distance comes from the pinhole model, *d = f · 15 cm / face width in
-  pixels*. It flies the route backwards step by step, only as far as keeps the rescuer within 1.5 m, and lands 1 m
-  before the victim.
+  **Viola-Jones** (`detect_rescuer.py`): Haar features computed with the integral image, combined by AdaBoost into a
+  cascade that rejects most windows in its first stages. With the pinhole model, a face of known width gives its
+  distance: *d = f · 15 cm / face width in pixels*. The drone then flies the route backwards, one step at a time, only
+  as far as keeps the rescuer within 1.5 m, and lands 1 m before the victim.
 
 ### 7. The 3D map and the simulator in Unity
 
-The brain streams every observation as a JSON line over TCP ([`docs/protocol.md`](docs/protocol.md)). Unity starts
-from a **solid block of 10 cm voxels** and carves out, for every ray, the air the camera saw. It also draws the trail,
-the drone, the victims and a status panel. The same recording can be replayed later.
+The brain sends every observation as one JSON line over TCP ([`docs/protocol.md`](docs/protocol.md)). Unity starts
+from a **solid block of 10 cm voxels** and, for every ray, carves out the air the camera saw. It also draws the trail,
+the drone, the victims and a status panel, and can replay any recording.
 
 | Top view | 3D view |
 |---|---|
 | ![Map top view](docs/images/map_top.png) | ![Map 3D view](docs/images/map_3d.png) |
 
 The **simulator** (`unity/Assets/Scenes/Simulator.unity`) is the measured classroom ([`docs/classroom.md`](docs/classroom.md))
-with a virtual Tello: same camera intrinsics, same SDK commands, same replies. It was used to develop the explorer
+with a virtual Tello: same camera parameters, same SDK commands, same replies. It was used to develop the explorer
 before every real flight.
 
 ## Results
@@ -352,6 +412,23 @@ skipped unless the test video's outputs are present.
 | Proposed system | Exploration, victim search and guiding (`explorer.py`, `guide.py`) |
 | Image transformation sequence | Step images of every pipeline script, [section 3](#3-seeing-free-floor) |
 | Extensions | Live 3D map and drone simulator in Unity |
+
+### Course techniques used
+
+| Technique | Theme | Where |
+|---|---|---|
+| Pinhole model, intrinsics, distortion, Zhang's calibration, reprojection error | 2 | `camera_calibration.py`, `detect_rescuer.py` |
+| Vanishing points | 2 | `group_lines.py`, `rectify_floor.py` |
+| HSV colour space | 2 | `segment_floor.py` |
+| Thresholding (point operators) | 3 | `segment_floor.py`, `security_check.py` |
+| Gaussian filter | 3 | `detect_edges.py`, `security_check.py` |
+| Opening, closing, erosion | 3 | `apply_morphology.py`, `find_free_space.py`, `security_check.py` |
+| Canny edge detector | 3 | `detect_edges.py` |
+| Hough transform (probabilistic) | 4 | `detect_lines.py` |
+| Consensus (RANSAC idea) | 4 | `group_lines.py` |
+| Homography | 4 | `rectify_floor.py`, `free_space_fast.py`, `victim_detection.py` |
+| Viola-Jones (Haar, integral image, AdaBoost, cascade) | 4 | `detect_rescuer.py` |
+| Connected components | 5 | `security_check.py`, `find_free_space.py` |
 
 ## Limitations and future work
 
