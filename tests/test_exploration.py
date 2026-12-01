@@ -172,7 +172,7 @@ def test_a_victim_ends_the_exploration_at_once(camera_matrix, output_dirs, monke
 
 def test_the_map_is_complete_after_stops_without_new_floor(camera_matrix, output_dirs, monkeypatch):
     drone, map_link, exploration = synthetic_mission(camera_matrix, monkeypatch)
-    # Blind for good after the first move, as in the right arm's dead end on 30-11: no stop adds floor any more.
+    # Blind for good after the first move, as in a dead end with no whole tile in view: no stop adds floor any more.
     blind_after_forwards(drone, exploration, monkeypatch, forwards=1, photos=10**6)
     assert exploration.run("test").startswith("back_at_start")
 

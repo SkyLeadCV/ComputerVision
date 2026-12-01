@@ -14,7 +14,7 @@ namespace SkyLead.Map
         [Tooltip("Unlit, vertex-coloured material for the trail and the drone.")]
         [SerializeField] Material overlayMaterial;
 
-        // The agreed flight height, used until the first observation gives the real one; move carries no z.
+        // The usual flight height, used until the first observation gives the real one; move carries no z.
         const float DefaultHeightCm = 80f;
         // docs/protocol.md's 9 + 15 cm, until session_start gives them.
         const float DefaultSafetyRadiusCm = 24f;

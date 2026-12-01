@@ -1,11 +1,13 @@
 """Security block: the team shows SOS in Morse on printed cards, and the mission only starts if the order is right.
 
-Each card is white inside a thick black frame, with black shapes: S is three circles (dots), O is three bars (dashes), OK is one big circle that
-closes the code, and RESET is a cross that forgets what has been shown. The code is S, O, S, OK.
+Each card is white inside a thick black frame, with black shapes: S is three circles (dots), O is three bars
+(dashes), OK is one big circle that closes the code, and RESET is a cross that forgets what has been shown. The code
+is S, O, S, OK.
 
-Detection uses only classical image processing (course themes 3-5): grey levels and Gaussian smoothing, a threshold
-relative to the white around each shape, opening and closing, and connected components, each classified as a circle,
-a bar or a cross by the shape of its bounding box. Counting shapes does not depend on the card's distance or a small
+Detection uses only classical image processing: grey levels and Gaussian smoothing, a threshold relative to the
+brightest part of the photo, an opening, and connected components. A card is a bright region shaped like a rectangle,
+cut off from the background by its frame; its shapes are the dark holes inside it, each classified as a circle, a bar
+or a cross by its smallest enclosing rectangle. Counting shapes does not depend on the card's distance or a small
 tilt, which template matching would.
 
 Run on its own:
@@ -26,7 +28,7 @@ from guide import TEAM_HEADING_DEG
 from image_io import read_image, write_image
 
 S, O, OK, RESET = "S", "O", "OK", "RESET"
-# SOS in Morse, then OK so that the decoder holds four patterns, as the project brief asks.
+# SOS in Morse, then OK to close the code: four patterns in all.
 KEY = (S, O, S, OK)
 
 # Printed cards: A4 landscape at 300 dpi.
@@ -45,10 +47,10 @@ OK_DOT_MM = 90
 CROSS_MM = (120, 20)
 CAPTION_GREY = 190
 
-# Smoothing before the threshold, as for any derivative or threshold on a noisy camera image (theme 3).
+# Smoothing first, so the camera noise does not break the shapes into specks when thresholded.
 BLUR_PX = 5
 # The card's paper is the brightest thing near the team: over this fraction of the photo's 95th percentile. A
-# percentile, not the maximum, so one lamp or reflection does not move the threshold (theme 3, contrast adjustment).
+# percentile, not the maximum, so one lamp or reflection does not move the threshold.
 PAPER_PERCENTILE = 95
 BRIGHT_RATIO = 0.65
 # Its shapes are under half the paper's own brightness: printed black is 30-60 grey levels, paper 170-230.

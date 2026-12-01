@@ -1,9 +1,9 @@
 """Guide the rescuer to the victim: the phase after the exploration has flown back to take-off.
 
-At the pad the drone turns to face the team, who wait behind it (docs/mission.md), climbs to face height and
-waits for the rescuer's face (Viola-Jones, detect_rescuer.py). It then flies the A* route over floor it has already seen backwards, so the
-camera keeps the rescuer in sight, and measures the rescuer's distance before every step so that it never grows
-past MAX_RESCUER_CM. It lands STOP_SHORT_CM before the victim.
+At the pad the drone turns to face the team, who wait behind it (docs/mission.md), climbs to face height and waits
+for the rescuer's face (Viola-Jones, detect_rescuer.py). It then flies the A* route over floor it has already seen
+backwards, so the camera keeps the rescuer in sight, and measures the rescuer's distance before every step so that it
+never grows past MAX_RESCUER_CM. It lands STOP_SHORT_CM before the victim.
 """
 
 import math
@@ -18,7 +18,7 @@ from find_free_space import MIN_FORWARD_CM
 # horizontal, so from there a whole face 1.55-1.75 m high shows from about 50 cm to 4 m; at 160 cm (up 80) the
 # face of a 1.80 m person only shows beyond 140 cm.
 CLIMB_CM = 100
-# Decided in class: the rescuer is never farther than this from the drone.
+# Close enough for the rescuer to keep the drone in sight and follow it step by step.
 MAX_RESCUER_CM = 150.0
 # Clear of the body, with the rescuer, who follows behind, 1-2 m from the victim.
 STOP_SHORT_CM = 100.0

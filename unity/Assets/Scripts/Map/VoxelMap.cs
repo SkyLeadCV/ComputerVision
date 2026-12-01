@@ -8,7 +8,7 @@ namespace SkyLead.Map
     {
         // Centred on the take-off point and 16 m across, so it holds any flight in the classroom (7.2 m across its
         // diagonal) wherever the drone takes off from and whichever way it faces. A block sized to the simulator's
-        // pad and heading dropped 87 % of what the first real explorations saw, which took off elsewhere. Height: the
+        // pad and heading would drop most of what a flight taking off elsewhere sees. Height: the
         // 300 cm ceiling. 160 x 160 x 30 voxels take 0.77 MB, and only the chunks that change are rebuilt.
         [Tooltip("Corner of the block with the lowest x and y, in cm from the take-off point (protocol frame).")]
         [SerializeField] Vector2 originCm = new(-800f, -800f);

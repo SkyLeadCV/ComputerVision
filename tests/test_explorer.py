@@ -128,7 +128,7 @@ def test_the_recorder_keeps_photos_commands_and_the_error_that_stopped_the_fligh
 
 def l_shaped_flight():
     """Free floor around take-off, flown up 200 cm and then right 100 cm, with a seen obstacle inside the corner: 36 cm
-    off the diagonal back home and 11 cm off the leg that would cut the corner, as the table block was on 30-11."""
+    off the diagonal back home and 11 cm off the leg that would cut the corner, like a table block inside a U."""
     grid = explorer.Grid()
     rows, columns, _ = grid.index(np.array([[-100.0, -100.0], [300.0, 300.0]]))
     grid.cells[rows[0]:rows[1] + 1, columns[0]:columns[1] + 1] = explorer.FREE

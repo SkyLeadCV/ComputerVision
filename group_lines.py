@@ -69,7 +69,7 @@ def is_crossing_on_floor(vanishing_point: np.ndarray, segments: np.ndarray, imag
     """A point inside the image and below some of its segments: where joints cross on the floor, not where they vanish.
 
     Every line of both joint families passes through such a crossing, so it can outvote the true vanishing points
-    and mix the two families, as in the first real explorations with the joints seen diagonally. A true vanishing
+    and mix the two families when the joints are seen diagonally. A true vanishing
     point inside the image lies on the horizon, above all the floor. Far ones are left alone: a camera held with some
     roll puts the far end of the horizon below the image's floor rows.
     """

@@ -9,7 +9,7 @@ from segment_floor import segment_floor
 
 CAMERA_HEIGHT_CM = 84.0
 CAMERA_TILT_DEG = 11.0
-# Measured on the 30-11 flight's photo 1: the floor next to the stain, the stain itself, and a dark plinth.
+# Measured on a real flight photo: the floor next to a stain, the stain itself, and a dark plinth.
 FLOOR_HSV = (32, 23, 173)
 STAIN_HSV = (25, 26, 173)
 DARK_HSV = (25, 60, 100)
@@ -58,7 +58,7 @@ def square_on_floor(centre_x, centre_y, side):
 
 def test_a_stain_on_the_floor_is_filled(camera_matrix, floor_to_image):
     frame, mask = floor_photo(camera_matrix, floor_to_image, [(square_on_floor(-10, 210, 20), STAIN_HSV)])
-    assert (mask == 0).sum() > 300, "the threshold must miss the stain, as on 30-11"
+    assert (mask == 0).sum() > 300, "the threshold must miss the stain, as it does on the real tiles"
     assert (fill_floor_marks(frame, mask, np.linalg.inv(floor_to_image)) > 0).all()
 
 

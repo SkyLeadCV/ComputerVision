@@ -65,9 +65,8 @@ NEW_AREA_RAY_STEP_DEG = 2.5
 # A safety cap: the measured classroom takes about 15 stops, so reaching this means the planner is looping.
 MAX_STOPS = 100
 # The map is complete after this many stops in a row that add less than MIN_NEW_CELLS of seen floor (docs/mission.md).
-# On 30-11 the whole U was mapped by stop 5, and stops 6-8 in the right arm's dead end added no floor at all while the
-# planner kept chasing floor its photos could not measure. Three, decided with the team, leave room for a stop whose
-# photos all happen to miss a tile.
+# Near walls the photos often show no whole tile, so floor there stays unmeasured and the planner could chase it for
+# ever. Three stops leave room for one whose photos all happen to miss a tile.
 STOPS_WITHOUT_NEW_FLOOR = 3
 MAX_CONFIRMATIONS = 3
 # A move or frontier target ending within one 60 cm tile of an earlier stop is skipped: that spot was already
@@ -75,9 +74,9 @@ MAX_CONFIRMATIONS = 3
 REVISIT_CM = 60.0
 FRONTIER_HEADINGS_DEG = range(0, 360, 45)
 # The routes back, home and to the victim, keep to the trail, which the drone has flown without touching anything.
-# The shortest route hugs the edge of the safe area, only 24 cm from what the photos saw: on 30-11 two flights home
-# cut past the table block and ended in Motor stop with the nose tipped 14 and 48 degrees. A cell off the trail costs
-# this much more, so the route only leaves the trail for a shortcut at least this many times shorter.
+# The shortest route hugs the edge of the safe area, only 24 cm from what the photos saw, and the drone's position is
+# only as good as its dead reckoning. A cell off the trail costs this much more, so the route only leaves the trail for
+# a shortcut at least this many times shorter.
 OFF_TRAIL_COST = 3.0
 # Off the trail, closer than this to a seen obstacle is avoided unless there is no other way: the photos see where
 # things meet the floor, and a table top reaches out past its legs at about the flight height.
@@ -693,8 +692,8 @@ class Explorer:
     def look(self) -> FreeSpace | None:
         """Take a photo and add it to the grid and the map; None when it has no reference tile.
 
-        A photo without a tile is not retaken: taken at once, the retake was the same video frame in every case of
-        the first real explorations. Turning or moving is what brings a tile into view (sweep, recover).
+        A photo without a tile is not retaken: taken at once, the retake is the same video frame. Turning or moving is
+        what brings a tile into view (sweep, recover).
         """
         free_space, victims = self.see()
         self.note_photo(free_space, victims)
@@ -769,7 +768,7 @@ class Explorer:
 
     def recover(self, centre_deg: float) -> tuple[float, int]:
         """A sweep without a single tile: most likely a wall inside the blind zone, which leaves too thin a strip of
-        floor for a whole tile (photos 15-30 and 49-62 of the first long real exploration, 1.3-1.5 m from walls).
+        floor for a whole tile when the drone stops 1.3-1.5 m from a wall.
 
         Face the way the last forward went, towards the wall, and back off half of it: the camera keeps looking at
         the wall while the drone retraces its own trail, which it flew and so is free though the camera cannot see
