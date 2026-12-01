@@ -21,7 +21,10 @@ OK as one big dot and RESET as a cross. The code is **S, O, S, OK**.
 - With the four cards in, the right code turns the drone back to yaw 0 and the exploration starts. **A wrong code
   lands the drone on the pad at once** (`access_denied`), and so do about 2 minutes (120 photos) without the right
   one. RESET is how the team takes back a card shown by mistake, before the fourth.
-- Hold the card at chest height, 1 to 2.5 m from the drone: from 3 m the dashes are too thin to read.
+- The drone reads at its take-off height, about 80 cm, without climbing. Its camera looks 11 degrees down and sees
+  up to 9.4 degrees above the horizontal, so only up to about 105 cm high 1.5 m away (121 cm at 2.5 m): hold the card
+  at **waist height**, its centre 80-95 cm from the floor, 1 to 2.5 m from the drone. From 3 m the dashes are too thin
+  to read, and a card cut by the edge of the photo is not read.
 
 ## 3. Exploring
 
