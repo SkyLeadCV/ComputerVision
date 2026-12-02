@@ -181,6 +181,12 @@ how far it can fly in every direction.
    15 cm margin (an erosion), and the length of each ray in it is how far the drone may fly that way.
 8. **In flight** (`free_space_fast.py`): the same chain, in memory, in about 70 ms per photo.
 
+From the free floor to a move, on the same photo: the erosion keeps only where the drone's centre can be, in the
+photo and in the top view, and each heading gets the length it can fly inside that area. The drone takes the
+longest one, at most 2 m per move; here, straight ahead.
+
+![The erosion by the drone's size and the move allowed along each heading](docs/images/free_space_moves.jpg)
+
 #### Vanishing points: from the joints to the floor
 
 Lines that are parallel on the floor are not parallel in the photo: they converge, and all of them meet at one point,
@@ -477,5 +483,5 @@ skipped unless the test video's outputs are present.
 
 ## Authors
 
-- Álvaro Arriola Hernán ([@AlvaroArriola](https://github.com/AlvaroArriola))
 - Diego Caravaca ([@DiegoCaravaca](https://github.com/DiegoCaravaca))
+- Álvaro Arriola ([@AlvaroArriola](https://github.com/AlvaroArriola))
