@@ -9,10 +9,12 @@ Everything the drone sees is measured with **classical computer vision**: colour
 Hough lines, vanishing points, homographies, connected components and Viola-Jones. The only learned model is the YOLO
 person detector used to spot the victim.
 
-![The drone scans, measures the free floor in one photo and flies there](docs/images/demo.gif)
-
-*One stop of a real flight: a photo ahead, right and left; the photo facing the best heading goes through every
-step of the vision, down to the moves it allows; the drone then flies 2 m over floor it has proven free.*
+<p align="center">
+  <img src="docs/images/demo.gif" width="640" alt="The drone scans, measures the free floor in one photo and flies there">
+  <br>
+  <em>One stop of a real flight: a photo ahead, right and left; the photo facing the best heading goes through every
+  step of the vision, down to the moves it allows; the drone then flies 2 m over floor it has proven free.</em>
+</p>
 
 ## Contents
 
@@ -219,7 +221,8 @@ photo sees floor at its far edge: anything that could hit the drone in between w
 
 The lower half of the classroom walls is almost the colour of the floor. Where a wall shows between two pieces of
 furniture, the floor mask climbs up it, and the rays in that gap travel far without meeting an obstacle, as if there
-were a corridor. That gap is a **pocket**, and the drone must not fly into it.
+were a corridor. That gap is a **pocket**, and the drone must not fly into it. Closing it is a problem of
+**computational geometry**.
 
 ![A pocket closed by the common tangent of two convex hulls](docs/images/pockets.jpg)
 
@@ -470,6 +473,7 @@ skipped unless the test video's outputs are present.
 | Viola-Jones (Haar, integral image, AdaBoost, cascade) | `detect_rescuer.py` |
 | Connected components | `security_check.py`, `find_free_space.py` |
 | Kalman filter (constant velocity) | `tracker.py` |
+| Computational geometry: convex hull, common tangent of two convex polygons | `find_free_space.py` |
 
 ## Limitations and future work
 
