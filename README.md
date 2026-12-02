@@ -9,7 +9,10 @@ Everything the drone sees is measured with **classical computer vision**: colour
 Hough lines, vanishing points, homographies, connected components and Viola-Jones. The only learned model is the YOLO
 person detector used to spot the victim.
 
-![The map of the best flight, carved in Unity](docs/images/map_top.png)
+![The drone scans, measures the free floor in one photo and flies there](docs/images/demo.gif)
+
+*One stop of a real flight: a photo ahead, right and left; the photo facing the best heading goes through every
+step of the vision, down to the moves it allows; the drone then flies 2 m over floor it has proven free.*
 
 ## Contents
 
@@ -251,6 +254,11 @@ command to the same folder, so any flight can be studied afterwards.
 Each photo also goes through the **YOLO11s** person detector (`victim_detection.py`), the one deep learning model of
 the system. A person whose box stays lower than 1 m is lying on the floor. The bottom of the box is placed on the
 floor with the same homography, so the victim is marked on the map in centimetres.
+
+![YOLO finds two people: one standing, rejected; one lying on the floor, the victim](docs/images/yolo_people.jpg)
+
+*Two photos of the best flight. Standing, the box reaches far above 1 m, so the person is not a victim. Lying, the
+box's top is 78 cm above the floor, and the victim is placed 2.4 m from the drone. Faces blurred.*
 
 ### 6. Back home and guiding the rescuer
 
