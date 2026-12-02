@@ -325,8 +325,18 @@ the drone, the victims and a status panel, and can replay any recording.
 </div>
 
 The **simulator** (`unity/Assets/Scenes/Simulator.unity`) is the measured classroom ([`docs/classroom.md`](docs/classroom.md))
-with a virtual Tello: same camera parameters, same SDK commands, same replies. It was used to develop the explorer
-before every real flight.
+with a virtual Tello: same camera parameters, same SDK commands, same replies. Every rule of the mission, and every
+change to the code, was flown here before the real drone.
+
+<div align="center">
+
+| Exploring | A person in view |
+|---|---|
+| ![Simulated mission: the map carved so far and the virtual camera](docs/images/simulator_exploration.png) | ![Simulated mission: the virtual camera sees a person](docs/images/simulator_person_in_view.png) |
+
+*A simulated mission: the map the brain builds, and the virtual Tello's camera in the corner.*
+
+</div>
 
 ## Results
 
