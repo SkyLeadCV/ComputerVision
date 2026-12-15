@@ -1,0 +1,16 @@
+{
+    "name": "SkyLead.Simulator",
+    "rootNamespace": "SkyLead.Simulator",
+    "references": [
+        "SkyLead.Map"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
